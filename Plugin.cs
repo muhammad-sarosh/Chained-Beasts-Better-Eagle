@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.5")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.6")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -139,6 +139,15 @@ static class Recall
         return null;
     }
 
+    // Arena props, body parts and ammunition retain the native impact lifecycle.
+    internal static bool Weapon(PickupType type)=>type is
+        PickupType.Sword or PickupType.Spear or PickupType.Mace or PickupType.Axe or PickupType.Flail or
+        PickupType.Club_2H or PickupType.GreatSword or PickupType.Dagger or PickupType.Javelin or
+        PickupType.ThrowingAxe or PickupType.Javelin_Germania or PickupType.SwordDefensive or
+        PickupType.FlailDefensive or PickupType.SpearDefensive or PickupType.FlamingSword or
+        PickupType.KnockbackClub or PickupType.PiercingSpear or PickupType.Flail_1 or PickupType.HookSpear or
+        PickupType.CritSword or PickupType.Bow or PickupType.Crossbow or PickupType.BowEmpty or
+        PickupType.CrossbowEmpty or PickupType.BowQuiver or PickupType.BowPoison or PickupType.BowBomb;
     // The game issues its drop RPC before it knows the damage result.
     // Hold just the matching drop for the duration of this contact.
     sealed class ContactState
@@ -156,7 +165,7 @@ static class Recall
         __state=current;
         current=null;
         var p=__instance;
-        if (!p.IsServer || !p.powerThrow || p.isReflection || p.firedByTrap ||
+        if (!p.IsServer || !Weapon(p.pickupType) || !p.powerThrow || p.isReflection || p.firedByTrap ||
             !p.throwerAgent || !p.convertToPickupOnImpact || p.neverAPickup) return;
         var owner=p.throwerAgent.TryCast<Player>();
         if (!owner || owner.PlayerData==null || owner.PlayerData.BeastType!=BeastType.Eagle) return;
@@ -198,6 +207,10 @@ static class Recall
     static void Hit(Projectile __instance, DamageEventData __result, bool __3)
     {
         var p = __instance;
+        if(!__3 && p.IsServer && !p.isReflection && !p.firedByTrap && p.throwerAgent &&
+            Weapon(p.pickupType) && __result?.killingBlow==true && __result.hitObject &&
+            __result.hitObject.TryCast<Enemy>() && !__result.hitObject.TryCast<Enemy>().IsPlayerTeam)
+            Skills.ThrowKill(p.throwerAgent.TryCast<Player>(),p.powerThrow);
         if (__3 || current==null || current.Missile!=p || current.Recalled ||
             __result==null || !__result.hitObject)return;
         var agent=__result.hitObject.TryCast<NetworkAgent>();

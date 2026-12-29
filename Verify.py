@@ -34,7 +34,10 @@ for i,name in [(8,"Sword"),(9,"Spear")]:
 if "Arena Eagle 2 " in log:
     assert "Guard source=Root dealer= unblockable=False" in log
     assert log.count("Input Block control=")==4
-    for effect in ("EagleEye", "light", "light (1)"):
+    assert re.search(r"Eye samples=[1-9]\d+ gaps=0",log)
+    assert log.count("FX EagleEye active=True playing=False")==2
+    assert len(re.findall(r"FX EagleEye .*particles=[1-9]\d* paused=True",log))==2
+    for effect in ("light", "light (1)"):
         assert len(re.findall(rf"FX {re.escape(effect)} active=True playing=True particles=[1-9]",log))==2, effect
     assert "Incoming blocking=True damage=0 blocked=5" in log
     assert re.search(r"Rear guard damage=[1-9]\d* active=False", log)
@@ -49,3 +52,12 @@ if "Arena Eagle 2 " in log:
     assert "restoring unspent charge" in interrupted
     assert "Charge after trial 7 = False" in log
     print("PASS delayed shield charges, interrupted effect recovery and consumption")
+
+ordinary,wheel=log.split("CASE 10 Sword",1)[1].split("CASE 11 Wheel",1)
+assert "Launch 10 powered=False" in ordinary and "Lethal kill charge empowered=False" in ordinary
+assert "Recall Sword" not in ordinary and "Charge after trial 10 = True" in ordinary
+assert "Lethal JavBoss progress=30/30" in ordinary and "Mini earned=True" in ordinary
+assert "Launch 11 powered=True" in wheel and "kill=True" in wheel
+assert "Recall Wheel" not in wheel and "Catch Wheel" not in wheel and "Ground return Wheel" not in wheel
+assert "Charge after trial 11 = False" in wheel
+print("PASS normal kill charge, miniboss threshold, empowered wheel kill without recall")

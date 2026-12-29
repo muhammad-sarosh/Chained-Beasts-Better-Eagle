@@ -14,7 +14,8 @@ static class Skills
         internal Player Player;
         internal NetworkAgent Mark;
         internal float Until, Progress, BlockStart=-100;
-        internal bool CountingHits, Stored;
+        internal bool CountingHits, Stored, Mini;
+        internal Enemy ProgressTarget;
         internal PickupType? Expected;
         internal int Durability;
         internal ParticleSystem Root;
@@ -38,7 +39,15 @@ static class Skills
     }
     static bool Charged(Player p)=>p.IsEffectActive(Effect.PowerThrow);
     static bool Marked(State s)=>Tune.Mark.On && s.Mark && !s.Mark.IsDead && s.Until>Time.time;
-    internal static void Clear()=>players.Clear();
+    internal static void Clear(){
+        foreach(var s in players.Values)ReleaseEye(s);
+        players.Clear();
+    }
+    static void ReleaseEye(State s){
+        foreach(var fx in s.Visuals)
+            if(fx && fx.name=="EagleEye" && fx.isPaused)
+                fx.Stop(false,ParticleSystemStopBehavior.StopEmittingAndClear);
+    }
 
     [HarmonyPatch(typeof(GameLevel),"OnNetworkDespawn"), HarmonyPrefix]
     static void End()
@@ -70,7 +79,12 @@ static class Skills
                     s.Visuals.Add(fx);
         }
         foreach(var fx in s.Visuals)
-            if(fx && fx.gameObject.activeInHierarchy && !fx.isPlaying)fx.Play(false);
+        {
+            if(!fx || !fx.gameObject.activeInHierarchy || fx.isPaused)continue;
+            // Hold the native eye after its entrance, before its fade-out.
+            if(fx.name=="EagleEye" && fx.time>=1f && fx.particleCount>0)fx.Pause(false);
+            else if(!fx.isPlaying)fx.Play(false);
+        }
     }
     internal static void CheckCatch(Player p,PickupType type,int durability)
     {
@@ -92,6 +106,7 @@ static class Skills
         }
         if(p.IsDead || !p.IsSpawned || !Tune.Persist.On)
         {
+            ReleaseEye(s);
             s.Stored=false;
             return;
         }
@@ -132,6 +147,7 @@ static class Skills
             if(Charged(p))p.AttackEffects.CancelTimedEffect(Effect.PowerThrow);
         }
         s.Stored=false;
+        ReleaseEye(s);
         s.IgnoreUntil=Time.time+.25f;
         Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} launched {missile.pickupType} empowered={missile.powerThrow} stored={stored} t={Time.time:F2}");
     }
@@ -156,19 +172,17 @@ static class Skills
         s.Until=Time.time+Tune.Life.Value;
         Plugin.Logger.LogInfo($"Silent mark applied on backstab to {__1.name}");
     }
+    internal static void ThrowKill(Player p,bool powered)
+    {
+        if(!Enabled(p) || p.PlayerData.BeastVariantIndex!=0 || !(powered?Tune.Refund.On:Tune.NormalKill.On))return;
+        p.ApplyPowerThrow(4);
+        Plugin.Logger.LogInfo($"Lethal kill charge empowered={powered}");
+    }
+
     internal static void Impact(Player p,NetworkAgent target,DamageEventData damage)
     {
-        if(!target || target.IsPlayerTeam)return;
-        var s=Get(p);
-        switch(p.PlayerData.BeastVariantIndex)
-        {
-            case 0:
-                if(Tune.Refund.On && damage.killingBlow)p.ApplyPowerThrow(4);
-                break;
-            case 1:
-                if(Tune.ThrowBackstab.On && damage.isBackstab)p.ApplyPowerThrow(4);
-                break;
-        }
+        if(target && !target.IsPlayerTeam && p.PlayerData.BeastVariantIndex==1 &&
+           Tune.ThrowBackstab.On && damage.isBackstab)p.ApplyPowerThrow(4);
     }
 
     [HarmonyPatch(typeof(Player),"OnBlockStart"), HarmonyPostfix]
@@ -261,12 +275,20 @@ static class Skills
         var s=Get(p);
         bool thrown=Recall.Direct(p,__instance);
         if(s.Mark==__instance && (!thrown || Tune.ThrowConsumes.On))s.Mark=null;
-        if(thrown || !Tune.Boss.On || p.PlayerData.BeastVariantIndex!=0 || Charged(p))return;
+        if(thrown || p.PlayerData.BeastVariantIndex!=0 || Charged(p) || __result.killingBlow)return;
         var enemy=__instance.TryCast<Enemy>();
-        if(!enemy || !enemy.MyEnemyType.ToString().Contains("Boss"))return;
-        if(s.CountingHits!=Tune.ByHits.On){s.CountingHits=Tune.ByHits.On;s.Progress=0;}
+        if(!enemy || enemy.IsPlayerTeam)return;
+        var type=enemy.MyEnemyType;
+        bool major=type.ToString().StartsWith("BigBoss_",StringComparison.Ordinal) || type==EnemyType.Emperor;
+        bool mini=!major && type.ToString().Contains("Boss");
+        if(!(major?Tune.Boss.On:mini && Tune.Mini.On))return;
+        if(s.CountingHits!=Tune.ByHits.On || s.Mini!=mini || s.ProgressTarget!=enemy){
+            s.CountingHits=Tune.ByHits.On;s.Progress=0;s.Mini=mini;s.ProgressTarget=enemy;
+        }
         s.Progress+=s.CountingHits?1:__result.damageAmount;
-        if(s.Progress>=(s.CountingHits?Tune.Hits.Value:Tune.Damage.Value))p.ApplyPowerThrow(4);
+        float threshold=s.CountingHits?(mini?Tune.MiniHits.Value:Tune.Hits.Value):(mini?Tune.MiniDamage.Value:Tune.Damage.Value);
+        Plugin.Logger.LogInfo($"Lethal {type} progress={s.Progress}/{threshold}");
+        if(s.Progress>=threshold)p.ApplyPowerThrow(4);
     }
 
     internal static void Draw()

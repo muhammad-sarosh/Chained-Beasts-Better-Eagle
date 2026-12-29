@@ -29,7 +29,8 @@ elif variant == 1:
 elif variant == 2:
     assert "shieldless guard damage=" in charge and "Natural guard health=" in charge
     assert "Input Block control=" in charge
-    for effect in ("EagleEye", "light", "light (1)"):
+    assert re.search(r"FX EagleEye active=True playing=False particles=[1-9]\d* paused=True",charge)
+    for effect in ("light", "light (1)"):
         assert re.search(rf"FX {re.escape(effect)} active=True playing=True particles=[1-9]",charge), effect
 else:
     raise AssertionError(variant)
