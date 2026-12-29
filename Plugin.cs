@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.1.0")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.1.1")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -88,6 +88,12 @@ static class Recall
         public float Deadline;
         public float Due = -1;
         public Pickup Item;
+        public readonly HashSet<ulong> Existing = new();
+        public readonly HashSet<int> OldEmbeds = new();
+        public Vector3 Contact;
+        public bool CheckedHand;
+        public bool Requested;
+        public float CheckAt;
         public NetworkAgent Target;
         public NetworkAgent.EmbeddedWeapon Embed;
 
@@ -112,7 +118,7 @@ static class Recall
 
     // Reuse the native throw flag. Ordinary throws, reflections and trap hits are excluded.
     [HarmonyPatch(typeof(Projectile), "DealDamage"), HarmonyPrefix]
-    static void BeforeDamage(Projectile __instance, bool __3)
+    static void BeforeDamage(Projectile __instance, NetworkHealthObject __0, bool __3)
     {
         var p = __instance;
         if (__3 || !p.IsServer || !p.powerThrow || p.isReflection || p.firedByTrap ||
@@ -124,6 +130,19 @@ static class Recall
         var shot = new Shot { Owner = owner, Missile = p, Generation = p.LaunchGeneration,
             Type = p.pickupType, Model = p.modelIndex, Origin = p.originNetworkObjectID,
             Deadline = Time.time + 15 };
+        shot.Contact = p.transform.position;
+        shot.Target = __0 ? __0.TryCast<NetworkAgent>() : null;
+        if (shot.Target && shot.Target.embeddedWeapons != null)
+        {
+            var embeds = shot.Target.embeddedWeapons;
+            for (int i = 0; i < embeds.Count; i++) shot.OldEmbeds.Add(embeds[i].embedID);
+        }
+        if (PickupManager.InstanceExists)
+        {
+            var items = PickupManager.Instance.activePickups;
+            for (int i = 0; i < items.Count; i++)
+                if (items[i]) shot.Existing.Add(items[i].NetworkObjectId);
+        }
         shots.Add(shot);
         if (impactDepth > 0) active = shot;
     }
@@ -135,6 +154,8 @@ static class Recall
         if (s == null || s.Due >= 0 || __3 || __result == null || !__result.HitLanded ||
             __result.damageAmount <= 0 || !__result.hitObject || !__result.hitObject.TryCast<NetworkAgent>()) return;
         s.Due = Time.time + 1f;
+        s.Deadline = s.Due + 5;
+        Plugin.Logger.LogInfo($"Impact model={s.Model} origin={s.Origin} durability={__instance.durability} pickup={__instance.convertToPickupOnImpact} embed={__instance.canEmbed}");
         Plugin.Logger.LogInfo($"Empowered hit P{s.Owner.PlayerIndex+1}: {s.Type}");
     }
 
@@ -191,6 +212,101 @@ static class Recall
             active.Item = __result;
     }
 
+    // Spawns can be deferred past the impact callback. Never take a pre-existing
+    // pickup, or choose arbitrarily between two otherwise identical drops.
+    static void Locate(Shot s)
+    {
+        if (s.Embed != null && (!s.Target || !s.Target.embeddedWeapons.Contains(s.Embed))) s.Embed = null;
+        if (s.Item || s.Embed != null) return;
+        if (s.Target && s.Target.embeddedWeapons != null)
+        {
+            var list = s.Target.embeddedWeapons;
+            for (int j = 0; j < list.Count; j++)
+            {
+                var e = list[j];
+                if (s.OldEmbeds.Contains(e.embedID) || e.pickupType != s.Type ||
+                    e.pickupModelIndex != s.Model || e.originNetworkObjectID != s.Origin) continue;
+                s.Embed = e;
+                Plugin.Logger.LogInfo($"Located embedded {s.Type} id={e.embedID}");
+                return;
+            }
+        }
+        if (!PickupManager.InstanceExists) return;
+        var items = PickupManager.Instance.activePickups;
+        Pickup found = null;
+        for (int j = 0; j < items.Count; j++)
+        {
+            var item = items[j];
+            if (!item || !item.IsSpawned || s.Existing.Contains(item.NetworkObjectId) ||
+                !s.Matches(item.pickupData) || item.HasHolder) continue;
+            var pos = item.transform.position;
+            bool close = Vector3.Distance(pos, s.Contact) < 4f ||
+                (s.Target && Vector3.Distance(pos, s.Target.transform.position) < 3f) ||
+                (s.Missile && s.Missile.LaunchGeneration == s.Generation &&
+                 Vector3.Distance(pos, s.Missile.transform.position) < 2f);
+            if (!close || shots.Exists(other => other != s && other.Item == item)) continue;
+            if (found) return;
+            found = item;
+        }
+        if (found)
+        {
+            s.Item = found;
+            Plugin.Logger.LogInfo($"Located deferred {s.Type} id={found.NetworkObjectId}");
+        }
+    }
+
+    static bool Empty(Player p)
+    {
+        var w = p.CurrentWeapon;
+        return !w || w == p.defaultMainHand || w.WeaponClass == WeaponClass.Unarmed ||
+            w.pickupData?.pickupType == PickupType.MainHandDefault || w.TryCast<WeaponPunch>();
+    }
+
+    static bool Finished(Shot s)
+    {
+        var p = s.Owner;
+        if (s.Requested)
+        {
+            if (Time.time < s.CheckAt) return false;
+            Plugin.Logger.LogInfo($"Recall check {s.Type}: held={p.CurrentWeapon?.pickupData?.pickupType}, empty={Empty(p)}");
+            return true;
+        }
+        if (Time.time > s.Deadline)
+        {
+            if (s.Due >= 0) Plugin.Logger.LogWarning($"Recall timeout {s.Type}: pickup={(bool)s.Item}, embed={s.Embed != null}");
+            return true;
+        }
+        if (s.Due < 0) return false;
+        Locate(s);
+        if (Time.time < s.Due) return false;
+        if (!s.CheckedHand)
+        {
+            s.CheckedHand = true;
+            Plugin.Logger.LogInfo($"Recall due {s.Type}: hand={p.CurrentWeapon?.WeaponClass} empty={Empty(p)} pickup={(bool)s.Item} embed={s.Embed != null}");
+        }
+        if (!Empty(p)) return true;
+        if (!s.Item && s.Target && s.Embed != null && !s.Embed.isShattered &&
+            s.Target.embeddedWeapons.Contains(s.Embed))
+        {
+            if (!s.Embed.willBecomePickup) return false;
+            s.OldEmbeds.Add(s.Embed.embedID);
+            var previous = active;
+            active = s;
+            try { s.Target.PopEmbeddedWeapon(s.Embed); }
+            finally { active = previous; s.Embed = null; }
+            Locate(s);
+        }
+        if (!s.Item) return false;
+        if (!s.Item.IsSpawned || s.Item.HasHolder || !s.Matches(s.Item.pickupData)) return true;
+        if (s.Item.unpickupable) return false;
+        s.Item.transform.position = p.transform.position;
+        s.Requested = true;
+        s.CheckAt = Time.time + 0.5f;
+        s.Item.RequestPickup(p);
+        Plugin.Logger.LogInfo($"Requested recall of {s.Type} for P{p.PlayerIndex+1}");
+        return false;
+    }
+
     [HarmonyPatch(typeof(Player), "Update"), HarmonyPostfix]
     static void Tick(Player __instance)
     {
@@ -198,31 +314,16 @@ static class Recall
         for (int i = shots.Count - 1; i >= 0; i--)
         {
             var s = shots[i];
-            if (!s.Owner || !s.Owner.IsSpawned || s.Owner.IsDead || Time.time > s.Deadline)
+            try
             {
-                shots.RemoveAt(i);
-                continue;
+                if (!s.Owner || !s.Owner.IsSpawned || s.Owner.IsDead ||
+                    (s.Owner == __instance && Finished(s))) shots.RemoveAt(i);
             }
-            if (s.Owner != __instance || s.Due < 0 || Time.time < s.Due) continue;
-            if (s.Owner.CurrentWeapon && !s.Owner.CurrentWeapon.TryCast<WeaponPunch>())
+            catch (Exception ex)
             {
-                shots.RemoveAt(i);
-                continue;
+                shots.Remove(s);
+                Plugin.Logger.LogError(ex);
             }
-            if (!s.Item && s.Target && s.Embed != null && !s.Embed.isShattered && s.Embed.willBecomePickup &&
-                s.Target.embeddedWeapons.Contains(s.Embed))
-            {
-                var previous = active;
-                active = s;
-                try { s.Target.PopEmbeddedWeapon(s.Embed); }
-                finally { active = previous; s.Embed = null; }
-            }
-            if (!s.Item) continue;
-            shots.RemoveAt(i);
-            if (!s.Item.IsSpawned || s.Item.HasHolder || s.Item.unpickupable || !s.Matches(s.Item.pickupData)) continue;
-            s.Item.transform.position = s.Owner.transform.position;
-            s.Item.RequestPickup(s.Owner);
-            Plugin.Logger.LogInfo($"Requested recall of {s.Type} for P{s.Owner.PlayerIndex+1}");
         }
     }
 }
