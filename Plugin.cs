@@ -137,7 +137,7 @@ static class Recall
         {
             __instance.canEmbed = canEmbed;
             __instance.neverAPickup = false;
-            // Launch assigns convertToPickupOnImpact for this throw.
+            __instance.convertToPickupOnImpact = true;
         }
     }
 
@@ -162,6 +162,7 @@ static class Recall
         suppressed[p.Pointer]=p.canEmbed;
         p.canEmbed=false;
         p.neverAPickup=true;
+        p.destroyOnImpact=true;
         p.convertToPickupOnImpact=false;
         flights.Add(f);
         Plugin.Logger.LogInfo($"Recall {data.pickupType} kill={__result.killingBlow} durability={data.durability} meshes={visual.transform.childCount}");

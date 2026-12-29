@@ -121,7 +121,7 @@ public class Quick : BasePlugin {
     static int hp;
     static readonly PickupType[] weapons={PickupType.Sword,PickupType.Sword,PickupType.Mace,PickupType.Mace,PickupType.Spear,PickupType.Spear,PickupType.Sword,PickupType.Sword};
     static void Run(Player p){
-        if(trial>=weapons.Length){stage=14;log.LogInfo("Batch complete");return;}
+        if(trial>=weapons.Length){Time.timeScale=1;stage=14;log.LogInfo("Batch complete");return;}
         var type=weapons[trial];
         var w=p.CurrentWeapon;
         if(!launched){
@@ -151,7 +151,7 @@ public class Quick : BasePlugin {
         var items=PickupManager.Instance.activePickups;
         for(int j=0;j<items.Count;j++){
             var d=items[j]?.pickupData;
-            if(d!=null && d.pickupType==type && d.durability>=123445 && d.durability<=123456)drops++;
+            if(d!=null && d.pickupType==type && d.durability>=123445 && d.durability<=123456){drops++;log.LogInfo($"Drop id={items[j].NetworkObjectId} durability={d.durability} pos={items[j].transform.position}");}
         }
         log.LogInfo($"RESULT {trial} {type} held={w?.pickupData?.pickupType} durability={w?.pickupData?.durability} contact={contact} hp={(target?target.health.Value:-1)} drops={drops}");
         trial++;launched=false;next=Time.realtimeSinceStartup+0.6f;
