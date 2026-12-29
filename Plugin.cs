@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.0")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.1")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -185,7 +185,10 @@ static class Recall
         current=__state;
         if(state==null)return;
         if(__instance) __instance.canEmbed=state.CanEmbed;
-        if(!state.Recalled)state.Drop?.Invoke();
+        if(!state.Recalled){
+            Plugin.Logger.LogInfo("Contact did not qualify for recall. Releasing native drop.");
+            state.Drop?.Invoke();
+        }
     }
 
     [HarmonyPatch(typeof(Projectile),"DealDamage"), HarmonyPostfix]
@@ -329,7 +332,9 @@ static class Recall
     [HarmonyPatch(typeof(Player),"Update"), HarmonyPostfix]
     static void Tick(Player __instance)
     {
-        if (flights.Count==0 || !__instance.IsServer) return;
+        if (!__instance.IsServer) return;
+        Skills.Maintain(__instance);
+        if (flights.Count==0) return;
         for(int i=flights.Count-1;i>=0;i--)
         {
             var f=flights[i];

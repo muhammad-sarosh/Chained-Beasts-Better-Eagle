@@ -77,7 +77,7 @@ public class Quick : BasePlugin {
         next=Time.realtimeSinceStartup+1;
     }
     if(stage>1||__instance.State!=GameManager.eState.MENU||Wait(2))return;
-    if(stage++==1){if(Preferred()!=null && !System.IO.File.Exists(System.IO.Path.Combine(Paths.GameRootPath,"batch.flag")))__instance.HostLocalServer();else __instance.HostSinglePlayer();}
+    if(stage++==1){if(Preferred()!=null)__instance.HostLocalServer();else __instance.HostSinglePlayer();}
  }
  [HarmonyPatch(typeof(GameServerLobby),"Update"),HarmonyPostfix]
  static void Lobby(GameServerLobby __instance){
@@ -174,6 +174,7 @@ public class Quick : BasePlugin {
     static void HoldBlock(Player __instance,ref bool __result){
         if(guarding && __instance==subject)__result=true;
     }
+    static bool removed;
     static bool blockChecked; static float blockTime;
     static int trial;
     static Enemy target;
@@ -219,6 +220,11 @@ public class Quick : BasePlugin {
                     blockTime=Time.time;
                     log.LogInfo($"Block {trial} shield={p.HasShield} active={p.IsEffectActive(power)} duration={p.GetEffectDuration(power)}");
                     return;
+                }
+                if(trial==1 && !removed && Time.time-blockTime>3.5f){
+                    removed=true;
+                    p.AttackEffects.CancelTimedEffect(power);
+                    log.LogInfo($"Interrupted charge active={p.IsEffectActive(power)}");
                 }
                 if(Time.time-blockTime<7f)return;
                 log.LogInfo($"Delayed throw {trial} elapsed={Time.time-blockTime} active={p.IsEffectActive(power)} remaining={p.GetEffectDuration(power)}");

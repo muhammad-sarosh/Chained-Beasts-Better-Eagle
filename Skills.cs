@@ -14,7 +14,8 @@ static class Skills
         internal Player Player;
         internal NetworkAgent Mark;
         internal float Until, Progress, BlockStart=-100;
-        internal bool CountingHits;
+        internal bool CountingHits, Stored;
+        internal float RetryAt, IgnoreUntil;
     }
     static readonly Dictionary<int,State> players=new();
     [ThreadStatic] internal static bool Secondary;
@@ -50,6 +51,64 @@ static class Skills
         Get(__instance).Progress=0;
         __0=Tune.Persist.On?86400f:Tune.Seconds.Value;
         return true;
+    }
+
+    // Keep a separate, single-use entitlement. The native effect may be
+    // removed by another game system before the player throws.
+    internal static void Maintain(Player p)
+    {
+        if(!Enabled(p))return;
+        var s=Get(p);
+        if(p.IsDead || !p.IsSpawned || !Tune.Persist.On)
+        {
+            s.Stored=false;
+            return;
+        }
+        if(Charged(p))
+        {
+            if(!s.Stored && Time.time>=s.IgnoreUntil)
+            {
+                s.Stored=true;
+                Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} charge stored");
+            }
+            return;
+        }
+        if(!s.Stored || Time.time<s.RetryAt)return;
+        s.RetryAt=Time.time+.25f;
+        Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} restoring unspent charge");
+        p.ApplyPowerThrow(86400f);
+    }
+
+    // Consume at the actual weapon launch, even on misses. An impact may
+    // grant a fresh charge synchronously, so run before contact callbacks.
+    [HarmonyPatch(typeof(Projectile),"Launch"),HarmonyPostfix,HarmonyPriority(Priority.First)]
+    static void Launched(Projectile __instance)
+    {
+        var missile=__instance;
+        if(!missile.IsServer || missile.firedByTrap || missile.isReflection ||
+           !missile.throwerAgent || !missile.convertToPickupOnImpact || missile.neverAPickup)return;
+        var p=missile.throwerAgent.TryCast<Player>();
+        if(!Enabled(p))return;
+        var s=Get(p);
+        bool stored=Tune.Persist.On && s.Stored;
+        if(stored && !missile.powerThrow)
+        {
+            missile.powerThrow=true;
+            if(Charged(p))p.AttackEffects.CancelTimedEffect(Effect.PowerThrow);
+        }
+        s.Stored=false;
+        s.IgnoreUntil=Time.time+.25f;
+        Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} launched {missile.pickupType} empowered={missile.powerThrow} stored={stored}");
+    }
+
+    [HarmonyPatch(typeof(Player),"ApplyPowerThrow"), HarmonyPostfix]
+    static void Remember(Player __instance)
+    {
+        if(Secondary || !Tune.Persist.On || !Enabled(__instance) || !Charged(__instance))return;
+        var s=Get(__instance);
+        s.Stored=true;
+        s.RetryAt=0;
+        Plugin.Logger.LogInfo($"P{__instance.PlayerIndex+1} earned a charge");
     }
 
     internal static void Impact(Player p,NetworkAgent target,DamageEventData damage)
