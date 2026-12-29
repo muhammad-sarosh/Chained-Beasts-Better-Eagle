@@ -14,6 +14,7 @@ if variant == 0:
     assert re.search(r"Live contact melee=True .*kill=True",charge)
     assert "Recall Sword kill=True" in flight
 elif variant == 1:
+    assert "Player backstab actions" in charge
     assert "Silent mark applied" in flight
     assert "Live contact melee=True" in charge
 elif variant == 2:
