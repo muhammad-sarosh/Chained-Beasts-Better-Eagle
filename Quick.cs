@@ -21,6 +21,18 @@ public class Quick : BasePlugin {
  static bool NoSave(ref Il2CppSystem.Threading.Tasks.Task __result){
     __result=Il2CppSystem.Threading.Tasks.Task.CompletedTask; return false;
  }
+ static int lastCount=-1;
+ static Gamepad Preferred(){
+    var pads=Gamepad.all;
+    var current=Gamepad.current;
+    if(lastCount!=pads.Count){
+        lastCount=pads.Count;
+        log.LogInfo($"Gamepads={lastCount}, current={current?.displayName}, focus={Application.isFocused}");
+    }
+    if(current!=null && current.added && current.enabled)return current;
+    for(int i=0;i<pads.Count;i++)if(pads[i].enabled)return pads[i];
+    return null;
+ }
  static float nextDeviceCheck;
  static IntPtr lastDevice;
  static void CheckController(){
@@ -29,7 +41,7 @@ public class Quick : BasePlugin {
     var locals=NetworkSession.Instance.LocalClients;
     if(locals.Cast<Il2CppSystem.Collections.Generic.ICollection<ClientIdentifier>>().Count!=1)return;
     var c=locals[0];
-    var pad=Gamepad.current;
+    var pad=Preferred();
     if(pad==null || !pad.added || !pad.enabled){lastDevice=IntPtr.Zero;return;}
     var input=GameInput.GetClientInput(c);
     if(input==null)return;
@@ -69,7 +81,7 @@ public class Quick : BasePlugin {
     if(stage==6 && g.uiState!=null && !Wait(4)){log.LogInfo($"Ready={g.uiState.allReady} starting={g.uiState.gameStarting}");if(!g.uiState.gameStarting && g.uiState.GetState(0)==GameServerLobby.eState.READY){stage=7;g.HandleGameStart();}return;}
     if(stage<2||stage>=6||!NetworkSession.InstanceExists||g.uiState==null||Wait(0.65f))return;
     var locals=NetworkSession.Instance.LocalClients;
-    if(locals.Cast<Il2CppSystem.Collections.Generic.ICollection<ClientIdentifier>>().Count==0){ NetworkManagerEx.Instance.Transport.AddLocalClient((InputDevice)Gamepad.current ?? Keyboard.current);next+=2;return;}
+    if(locals.Cast<Il2CppSystem.Collections.Generic.ICollection<ClientIdentifier>>().Count==0){ NetworkManagerEx.Instance.Transport.AddLocalClient((InputDevice)Preferred() ?? Keyboard.current);next+=2;return;}
     var c=locals[0];int i=(int)c.PlayerIndex;
     if(i!=0||!g.uiState.connected[i])return;
     var st=g.uiState.GetState(i);
