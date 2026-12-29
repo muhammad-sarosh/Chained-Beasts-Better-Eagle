@@ -9,6 +9,36 @@ using System;
 [BepInDependency("chainedbeasts.bettereagle")]
 [HarmonyPatch]
 public class Quick : BasePlugin {
+    // Only the manual harness reveals a window. SW_SHOWNOACTIVATE leaves
+    // the foreground application alone until the tester clicks the game.
+    static class Preview {
+        delegate bool Visitor(IntPtr window,IntPtr state);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool EnumWindows(Visitor visitor,IntPtr state);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern uint GetWindowThreadProcessId(IntPtr window,out int id);
+        [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern int GetClassName(IntPtr window,System.Text.StringBuilder name,int size);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool ShowWindowAsync(IntPtr window,int mode);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool IsWindowVisible(IntPtr window);
+        static IntPtr handle;
+        public static void Set(bool show){
+            if(handle==IntPtr.Zero){
+                EnumWindows((window,unused)=>{
+                    GetWindowThreadProcessId(window,out int id);
+                    if(id!=Environment.ProcessId)return true;
+                    var name=new System.Text.StringBuilder(128);
+                    GetClassName(window,name,128);
+                    if(name.ToString()!="UnityWndClass")return true;
+                    handle=window;
+                    return false;
+                },IntPtr.Zero);
+            }
+            if(handle!=IntPtr.Zero && IsWindowVisible(handle)!=show)ShowWindowAsync(handle,show?4:0);
+        }
+    }
  static int stage, variant=2;
  static float next;
  static BepInEx.Logging.ManualLogSource log;
@@ -16,6 +46,7 @@ public class Quick : BasePlugin {
     if (!System.IO.File.Exists(System.IO.Path.Combine(Paths.GameRootPath,"quick-test.flag"))) return;
     log=Log;
     if(Application.isBatchMode)Application.targetFrameRate=90;
+    else {Application.runInBackground=true; Preview.Set(false);}
     new Harmony("local.eagletest").PatchAll(typeof(Quick));
  }
  [HarmonyPatch(typeof(Platforms.Steam),"WriteFile"),HarmonyPrefix]
@@ -69,11 +100,15 @@ public class Quick : BasePlugin {
  }
  [HarmonyPatch(typeof(GameManager),"Update"),HarmonyPostfix]
  static void Menu(GameManager __instance){
+    if(!Application.isBatchMode && stage<13)Preview.Set(false);
     CheckController();
     if(stage==12 && Time.realtimeSinceStartup>=next){
         var session=NetworkSession.Instance;
         log.LogInfo($"Pause check paused={session.IsPaused} scale={Time.timeScale}");
-        if(session.IsPaused && Time.timeScale==0) stage=13;
+        if(session.IsPaused && Time.timeScale==0){
+            stage=13;
+            if(!Application.isBatchMode)Preview.Set(true);
+        }
         else if(!session.IsPaused) stage=11;
         next=Time.realtimeSinceStartup+1;
     }

@@ -13,10 +13,12 @@ Press F9 in the lobby or arena to open tuning. Pause first to adjust values with
 - Charge controls persistence, timed duration and the ready indicator. Only one charge is stored.
 - Lethal refunds direct empowered kills. Boss progress uses melee damage by default. Enable hit counting to compare.
 - Silent marks a target for its owner. The next damaging melee hit or direct throw consumes the bonus. A new empowered hit can mark again. The gold label identifies the owner on the host screen.
-- Patient can earn a charge from a shieldless block by spending extra stamina. Perfect timing is optional.
+- Patient can earn a charge by holding block against frontal enemy attacks without a shield. Health damage still applies. The default additional cost is 35% of maximum stamina. Perfect timing is optional.
 
 ## Local testing
 
 Build.ps1 compiles the plugin and validates the package through the sibling Beast Manager engine. Test.ps1 targets the isolated Smoke copy on monitor 2. It restarts that copy and loads Patient Eagle with sword and shield, then pauses. Quick.dll requires quick-test.flag, blocks the Steam WriteFile method during testing and is excluded from the package. Unity may still access normal local data.
 
-Test.ps1 -Batch -Variant 0 runs Lethal. Use 1 for Silent or 2 for Patient. The Patient test holds block against two simulated incoming attacks, waits seven seconds each time, and clears the second native charge after 3.5 seconds to check recovery. Other trials supply charges directly. Outgoing contacts use controlled impacts against live enemies with dodge and block disabled. It changes the hold time in memory on the second throw. After Batch complete, run python -B Verify.py. Run Test.ps1 again for normal manual testing.
+Test.ps1 -Batch -Variant 0 runs Lethal. Use 1 for Silent or 2 for Patient. The Patient test compares shielded and shieldless frontal attacks with a rear hit as a negative control, waits seven seconds each time, and clears the second native charge after 3.5 seconds to check recovery. Other trials supply charges directly. Outgoing contacts use controlled impacts against live enemies with dodge and block disabled. It changes the hold time in memory on the second throw. After Batch complete, run python -B Verify.py. Run Test.ps1 again for normal manual testing.
+
+Automated tests run hidden. Test.ps1 -Loop -Variant 0, 1 or 2 positions live enemies for melee kills, backstabs or a shieldless guard, then waits seven seconds before throwing. Unlike the controlled batch it leaves projectile collisions to the game. Check the most recent loop with python -B CheckLoop.py. The manual launcher uses monitor 2 and reveals the game once the arena pauses.
