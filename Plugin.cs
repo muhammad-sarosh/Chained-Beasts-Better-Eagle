@@ -145,7 +145,7 @@ static class Recall
         [HarmonyTargetMethods]
         static IEnumerable<System.Reflection.MethodBase> Targets()
         {
-            foreach (string name in new[]{"HandleTriggerWithAgent","LandedOnGround","OnWorldContact","OnTriggerEnter","OnCollisionEnter"})
+            foreach (string name in new[]{"HandleTriggerWithAgent","LandedOnGround"})
                 yield return AccessTools.Method(typeof(Projectile), name);
         }
         static void Prefix(Projectile __instance, out Shot __state)
@@ -226,4 +226,3 @@ static class Recall
         }
     }
 }
-
