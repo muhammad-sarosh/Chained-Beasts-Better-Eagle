@@ -169,7 +169,7 @@ public class Quick : BasePlugin {
         if(stage==15 && __instance.throwerAgent==subject)
             log.LogInfo($"Test impact landed={__result?.HitLanded} damage={__result?.damageAmount} blocked={__result?.blockedDamageAmount}");
     }
-    static bool blockChecked;
+    static bool blockChecked; static float blockTime;
     static int trial;
     static Enemy target;
     static float started;
@@ -191,21 +191,24 @@ public class Quick : BasePlugin {
                 p.ReceivePickupRpc(type,123456,0,0,p.transform.position,0,-1,false);
                 next=Time.realtimeSinceStartup+0.5f;return;
             }
-            if(trial==0 && variant==2 && !blockChecked){
-                blockChecked=true;
-                p.UnequipShield();
-                float before=p.Stamina;
-                p.OnBlock(target.transform.position,5,target.NetworkObject,true,false,DamageType.Slash);
-                log.LogInfo($"Shieldless test shield={p.HasShield} stamina={before}->{p.Stamina} max={p.StaminaMax} charge={p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow)} duration={p.GetEffectDuration(NetworkAttackEffects.eType.PowerThrow)}");
-                p.ReceivePickupRpc(PickupType.Shield,10,0,0,p.transform.position,0,-1,false);
-                next=Time.realtimeSinceStartup+0.6f;
-                return;
+            if(variant==2 && trial<2){
+                var power=NetworkAttackEffects.eType.PowerThrow;
+                if(!blockChecked){
+                    blockChecked=true;
+                    p.OnBlock(target.transform.position,5,target.NetworkObject,true,false,DamageType.Slash);
+                    blockTime=Time.time;
+                    log.LogInfo($"Block {trial} shield={p.HasShield} active={p.IsEffectActive(power)} duration={p.GetEffectDuration(power)}");
+                    return;
+                }
+                if(Time.time-blockTime<7f)return;
+                log.LogInfo($"Delayed throw {trial} elapsed={Time.time-blockTime} active={p.IsEffectActive(power)} remaining={p.GetEffectDuration(power)}");
+                blockChecked=false;
             }
             target.health.Value=(trial%2==1 && trial<6)?1:200;
             hp=target.health.Value;
             if(trial==6 && p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow))
                 p.AttackEffects.CancelTimedEffect(NetworkAttackEffects.eType.PowerThrow);
-            if(trial!=6)p.ApplyPowerThrow(2f);
+            if(trial!=6 && (trial>=2 || variant!=2))p.ApplyPowerThrow(2f);
             if(trial==0){
                 AccessTools.Field(panel,"page").SetValue(null,1);
                 AccessTools.Field(panel,"open").SetValue(null,true);
