@@ -1,0 +1,3 @@
+- Commit every change locally and push once a remote is configured.
+- Keep all work, temporary files and downloads in this S: project. Avoid C: unless essential and ask where to put anything outside the project first.
+- Check every change against MODDING.md and verify Beast Manager compatibility.
