@@ -100,6 +100,7 @@ public class Quick : BasePlugin {
         }
         var flag=System.IO.Path.Combine(Paths.GameRootPath,"batch.flag");
         if(System.IO.File.Exists(flag))variant=int.Parse(System.IO.File.ReadAllText(flag));
+        if(variant>=10){physical=true;variant-=10;}
         g.HandleCharacterVariantFocusedRpc(c,(int)BeastType.Eagle,variant);
         g.HandleCharacterVariantSelectedRpc(c,(int)BeastType.Eagle,variant);stage++;return;
     }
@@ -120,6 +121,10 @@ public class Quick : BasePlugin {
  }
  [HarmonyPatch(typeof(GameLevel),"Update"),HarmonyPostfix]
  static void Level(GameLevel __instance){
+    if(stage==16){
+        try{Arena(subject);}catch(Exception ex){stage=14;log.LogError(ex);}
+        return;
+    }
     if(stage==15){
         if(Time.realtimeSinceStartup<next)return;
         try { Run(subject); } catch(Exception e){stage=14;log.LogError(e);}
@@ -131,7 +136,7 @@ public class Quick : BasePlugin {
     log.LogInfo($"Arena {p.PlayerData.BeastType} {p.PlayerData.BeastVariantIndex} {p.CurrentWeapon?.WeaponClass} shield={p.HasShield}");
     if(stage==11){
         if(System.IO.File.Exists(System.IO.Path.Combine(Paths.GameRootPath,"batch.flag"))){
-            subject=p;stage=15;p.SetInvulnerable(true);Time.timeScale=1.5f;return;
+            subject=p;stage=physical?16:15;deadline=Time.time+50;p.SetInvulnerable(true);Time.timeScale=1.5f;return;
         }
         var session=NetworkSession.Instance;
         if(!session.CanPause() || !p.HasShield || p.CurrentWeapon?.WeaponClass!=WeaponClass.Swords)return;
@@ -148,7 +153,60 @@ public class Quick : BasePlugin {
     if(p.PlayerData.BeastType==BeastType.Eagle && (!p.CurrentWeapon || p.CurrentWeapon.WeaponClass==WeaponClass.Unarmed))
         p.ReceivePickupRpc(PickupType.Sword,123456,0,0,p.transform.position,0,-1,false);
  }
+    static bool physical;
     static Player subject;
+    // End-to-end arena check. Only stage 15 uses synthetic launch contacts.
+    static float deadline, due;
+    static int step;
+    static Vector3 forward;
+    static void Arena(Player p){
+        if(Time.time>deadline){log.LogError($"Loop timed out at {step}");stage=14;return;}
+        bool ready=p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow);
+        if(step==0 || step==2){
+            if(step==2 && Time.time<due)return;
+            target=null;
+            foreach(var e in UnityEngine.Object.FindObjectsOfType<Enemy>())
+                if(e && e.IsSpawned && !e.IsDeadOrDying && !e.IsInvulnerable && !e.IsPlayerTeam && e.health.Value>0 && !e.HasShield){target=e;break;}
+            if(!target)return;
+            forward=p.agentModel.transform.forward;forward.y=0;forward=forward.normalized;
+            target.health.Value=step==0 && variant==0?1:100;
+            step++;
+            due=Time.time+.45f;
+        }
+        if(step==1 || step==3){
+            if(!target || target.IsDead){step--;return;}
+            var distance=step==1?1.45f:3.6f;
+            target.TeleportBody(p.transform.position+forward*distance,Quaternion.LookRotation(forward));
+            target.agentModel.transform.rotation=Quaternion.LookRotation(forward);
+            p.agentModel.transform.rotation=Quaternion.LookRotation(forward);
+            p.throwAimDirection.Value=forward;
+            if(Time.time<due)return;
+            if(step==1){
+                log.LogInfo($"Melee start variant={variant} ready={ready} enemy={target.name} hp={target.health.Value}");
+                p.CurrentWeapon.Attack(forward);
+                step=5;due=Time.time+.7f;return;
+            }
+            log.LogInfo($"Delayed physical throw ready={ready} direction={p.CalculateThrowDirection(p.CurrentWeapon,NetworkAgent.eAttackMode.ThrowWeapon)}");
+            p.ExecuteThrow(p.CurrentWeapon,NetworkAgent.eAttackMode.ThrowWeapon);
+            step=4;due=Time.time+3;return;
+        }
+        if(step==5 && Time.time>=due){
+            log.LogInfo($"After melee ready={ready} targetHealth={(target?target.health.Value:-1)}");
+            if(!ready){step=0;return;}
+            step=2;due=Time.time+7;return;
+        }
+        if(step==4 && Time.time>=due){
+            log.LogInfo($"Physical result variant={variant} held={p.CurrentWeapon?.pickupData?.pickupType} ready={ready}");
+            stage=14;Time.timeScale=1;
+        }
+    }
+
+    [HarmonyPatch(typeof(NetworkHealthObject),"TakeDamage"),HarmonyPostfix]
+    static void MeleeResult(DamageEventSource __3,DamageEventData __result){
+        if(stage==16 && __3!=null && __3.DamageDealer==subject && __result!=null)
+            log.LogInfo($"Live contact melee={__3.isMelee} backstab={__result.isBackstab} kill={__result.killingBlow} damage={__result.damageAmount}");
+    }
+
     [HarmonyPatch(typeof(Projectile),"Launch"), HarmonyPostfix]
     static void Launched(Projectile __instance){
         var proj=__instance;
