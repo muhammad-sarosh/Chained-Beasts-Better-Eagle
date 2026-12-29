@@ -1,6 +1,6 @@
-# Better Eagle 0.2.0
+# Better Eagle 0.2.1
 
-Import BetterEagle-0.2.0.zip in Beast Manager for Chained Beasts build 27542405. The host runs the mod. Online play is unverified.
+Import BetterEagle-0.2.1.zip in Beast Manager for Chained Beasts build 27542405. The host runs the mod. Online play is unverified.
 
 ## Controls
 
@@ -19,4 +19,4 @@ Press F9 in the lobby or arena to open tuning. Pause first to adjust values with
 
 Build.ps1 compiles the plugin and validates the package through the sibling Beast Manager engine. Test.ps1 targets the isolated Smoke copy on monitor 2. It restarts that copy and loads Patient Eagle with sword and shield, then pauses. Quick.dll requires quick-test.flag, blocks the Steam WriteFile method during testing and is excluded from the package. Unity may still access normal local data.
 
-Test.ps1 -Batch -Variant 0 runs Lethal. Use 1 for Silent or 2 for Patient. The batch supplies charges and forces controlled impacts against live enemies, bypassing dodge and blocking for these contacts. It changes the hold time in memory on the second throw. After Batch complete, run python -B Verify.py. Run Test.ps1 again for normal manual testing.
+Test.ps1 -Batch -Variant 0 runs Lethal. Use 1 for Silent or 2 for Patient. The Patient test holds block against two simulated incoming attacks, waits seven seconds each time, and clears the second native charge after 3.5 seconds to check recovery. Other trials supply charges directly. Outgoing contacts use controlled impacts against live enemies with dodge and block disabled. It changes the hold time in memory on the second throw. After Batch complete, run python -B Verify.py. Run Test.ps1 again for normal manual testing.

@@ -20,3 +20,15 @@ for i, name in enumerate(["Sword", "Sword", "Mace", "Mace", "Spear", "Spear", "S
         assert "held=MainHandDefault" in result and "Catch " not in case, result
     print("PASS", i, name)
 
+
+if "Arena Eagle 2 " in log:
+    assert log.count("Incoming blocking=True damage=0 blocked=5") == 2
+    for i in (0, 1):
+        assert f"Block {i} shield=True active=True" in log
+        delayed = re.search(rf"Delayed throw {i} elapsed=([0-9.,]+) active=True", log)
+        assert delayed and float(delayed[1].replace(",", ".")) >= 7
+        assert f"Charge after trial {i} = False" in log
+    interrupted = log.split("Interrupted charge active=False", 1)[1].split("Delayed throw 1", 1)[0]
+    assert "restoring unspent charge" in interrupted
+    assert "Charge after trial 7 = False" in log
+    print("PASS delayed shield charges, interrupted effect recovery and consumption")
