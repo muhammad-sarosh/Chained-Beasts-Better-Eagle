@@ -156,17 +156,4 @@ public class Quick : BasePlugin {
         log.LogInfo($"RESULT {trial} {type} held={w?.pickupData?.pickupType} durability={w?.pickupData?.durability} contact={contact} hp={(target?target.health.Value:-1)} drops={drops}");
         trial++;launched=false;next=Time.realtimeSinceStartup+0.6f;
     }
-
-    [HarmonyPatch(typeof(NetworkAgent),"EmbedProjectile"),HarmonyPrefix]
-    static void Embed(Projectile __0){log.LogInfo($"Embed {__0.durability} frame={Time.frameCount}");}
-    [HarmonyPatch(typeof(NetworkAgent),"EmbedWeaponRpc"),HarmonyPrefix]
-    static void EmbedRpc(int __3){log.LogInfo($"EmbedRpc {__3} frame={Time.frameCount}");}
-    [HarmonyPatch(typeof(PickupManager),"SpawnPickup"),HarmonyPrefix]
-    static void Spawn(int __3){if(__3>123400 && __3<123500)log.LogInfo($"Spawn {__3} frame={Time.frameCount}");}
-    [HarmonyPatch(typeof(PickupManager),"CreatePickupRpc"),HarmonyPrefix]
-    static void Create(int __3){if(__3>123400 && __3<123500)log.LogInfo($"Create {__3} frame={Time.frameCount}");}
-    [HarmonyPatch(typeof(Projectile),"DealDamage"),HarmonyPostfix]
-    static void Damage(Projectile __instance){if(__instance.powerThrow)log.LogInfo($"Damage {__instance.durability} frame={Time.frameCount}");}
-    [HarmonyPatch(typeof(Projectile),"HandleTriggerWithAgent"),HarmonyPostfix]
-    static void End(Projectile __instance){if(__instance.powerThrow)log.LogInfo($"End {__instance.durability} frame={Time.frameCount}");}
 }
