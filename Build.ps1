@@ -9,7 +9,7 @@ $libs=foreach($file in Get-ChildItem "$Game\dotnet\*.dll"){
     try {[void][Reflection.AssemblyName]::GetAssemblyName($file.FullName);$file.FullName} catch {}
 }
 $libs+='BepInEx.Core','BepInEx.Unity.IL2CPP','Il2CppInterop.Runtime','0Harmony' | ForEach-Object {"$Game\BepInEx\core\$_.dll"}
-$libs+='Assembly-CSharp','Unity.Netcode.Runtime','UnityEngine.CoreModule','UnityEngine.IMGUIModule','UnityEngine.TextRenderingModule','Il2Cppmscorlib','Il2CppSystem.Core','Unity.Collections','Unity.InputSystem','UnityEngine.PhysicsModule' | ForEach-Object {"$Game\BepInEx\interop\$_.dll"}
+$libs+='Assembly-CSharp','Unity.Netcode.Runtime','UnityEngine.CoreModule','UnityEngine.IMGUIModule','UnityEngine.TextRenderingModule','Il2Cppmscorlib','Il2CppSystem.Core','Unity.Collections','Unity.InputSystem','UnityEngine.PhysicsModule','UnityEngine.ParticleSystemModule' | ForEach-Object {"$Game\BepInEx\interop\$_.dll"}
 $libs | ForEach-Object {'-r:"'+$_+'"'} | Set-Content work\refs.rsp
 dotnet $Compiler -noconfig -nostdlib+ -target:library -langversion:latest -out:work/BetterEagle.dll '@work/refs.rsp' Plugin.cs Tune.cs Skills.cs
 if($LASTEXITCODE){throw 'Compilation failed'}

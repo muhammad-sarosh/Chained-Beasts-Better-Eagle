@@ -1,3 +1,4 @@
+using UnityEngine.InputSystem.LowLevel;
 using BepInEx;
 using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
@@ -55,6 +56,7 @@ public class Quick : BasePlugin {
  }
  static int lastCount=-1;
  static Gamepad Preferred(){
+    if(pad!=null)return pad;
     var pads=Gamepad.all;
     var current=Gamepad.current;
     if(lastCount!=pads.Count){
@@ -113,7 +115,10 @@ public class Quick : BasePlugin {
         next=Time.realtimeSinceStartup+1;
     }
     if(stage>1||__instance.State!=GameManager.eState.MENU||Wait(2))return;
-    if(stage++==1){__instance.HostLocalServer();}
+    if(stage++==1){
+        if(Application.isBatchMode)pad=InputSystem.AddDevice("Gamepad","ArenaPad",null).Cast<Gamepad>();
+        __instance.HostLocalServer();
+    }
  }
  [HarmonyPatch(typeof(GameServerLobby),"Update"),HarmonyPostfix]
  static void Lobby(GameServerLobby __instance){
@@ -199,6 +204,10 @@ public class Quick : BasePlugin {
     static float deadline, due;
     static int step;
     static Vector3 forward;
+    static void InspectEffects(Player p){
+            if(p.powerThrowPFX)foreach(var fx in p.powerThrowPFX.GetComponentsInChildren<ParticleSystem>(true))
+                log.LogInfo($"FX {fx.name} active={fx.gameObject.activeInHierarchy} playing={fx.isPlaying} particles={fx.particleCount} loop={fx.main.loop} duration={fx.main.duration}");
+    }
     static void Arena(Player p){
         if(Time.time>deadline){log.LogError($"Loop timed out at {step}");stage=14;return;}
         bool ready=p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow);
@@ -224,25 +233,53 @@ public class Quick : BasePlugin {
             if(step==1 && variant==2 && !guarding){
                 p.UnequipShield();
                 guarding=true;
-                p.OnBlockStart(new InputAction.CallbackContext());
+                Press(p.InputUser.Player.Block,true);
             }
             if(Time.time<due)return;
             if(step==1){
                 log.LogInfo($"Melee start variant={variant} ready={ready} enemy={target.name} hp={target.health.Value}");
                 if(variant==2){
-                    var src=new DamageEventSourceDirectionalAttack(target.NetworkObject,true,target.transform.position,-forward,-forward,false,false);
                     p.SetInvulnerable(false);
-                    p.TakeDamage(5,0,DamageType.Slash,src,false,false,false,false,false);
-                    p.SetInvulnerable(true);
-                    guarding=false;
-                    p.OnBlockCanceled(new InputAction.CallbackContext());
+                    step=7;
+                    return;
                 }else p.CurrentWeapon.Attack(forward);
                 step=5;due=Time.time+.7f;return;
             }
+            InspectEffects(p);
             log.LogInfo($"Delayed physical throw ready={ready} direction={p.CalculateThrowDirection(p.CurrentWeapon,NetworkAgent.eAttackMode.ThrowWeapon)}");
             if(!ready || p.CurrentWeapon?.pickupData?.pickupType!=PickupType.Sword){log.LogError("Lost charge or weapon before delayed throw");stage=14;return;}
-            p.ExecuteThrow(p.CurrentWeapon,NetworkAgent.eAttackMode.ThrowWeapon);
+            Press(p.InputUser.Player.Throw,true);
+            step=6;due=Time.time+.45f;return;
+        }
+        if(step==6 && target && !target.IsDead){
+            target.TeleportBody(p.transform.position+forward*2.6f,Quaternion.LookRotation(forward));
+            target.agentModel.transform.rotation=Quaternion.LookRotation(forward);
+            p.agentModel.transform.rotation=Quaternion.LookRotation(forward);
+            p.throwAimDirection.Value=forward;
+        }
+        if(step==6 && Time.time>=due){
+            Press(p.InputUser.Player.Throw,false);
             step=4;due=Time.time+3;return;
+        }
+        if(step==7){
+            if(!ready){
+                float closest=float.MaxValue;
+                foreach(var e in UnityEngine.Object.FindObjectsOfType<Enemy>()){
+                    if(!e || e.IsDeadOrDying || e.IsPlayerTeam)continue;
+                    var delta=e.transform.position-p.transform.position;
+                    delta.y=0;
+                    if(delta.sqrMagnitude>=closest || delta.sqrMagnitude<.001f)continue;
+                    if(delta.sqrMagnitude>9 && closest==float.MaxValue && !e.HasShield)
+                        e.TeleportBody(p.transform.position+delta.normalized*1.5f,Quaternion.LookRotation(-delta));
+                    closest=delta.sqrMagnitude;
+                    p.agentModel.transform.rotation=Quaternion.LookRotation(delta);
+                }
+                return;
+            }
+            log.LogInfo($"Natural guard health={p.health.Value} stamina={p.Stamina}");
+            p.SetInvulnerable(true);
+            Press(p.InputUser.Player.Block,false);
+            step=5;due=Time.time;return;
         }
         if(step==5 && target && !target.IsDead && Time.time<due){
             target.agentModel.transform.rotation=Quaternion.LookRotation(forward);
@@ -254,6 +291,8 @@ public class Quick : BasePlugin {
             step=2;due=Time.time+7;return;
         }
         if(step==4 && Time.time>=due){
+            if(p.powerThrowPFX)foreach(var fx in p.powerThrowPFX.GetComponentsInChildren<ParticleSystem>(true))
+                if(fx.name=="EagleEye")log.LogInfo($"Spent eye active={fx.gameObject.activeInHierarchy} playing={fx.isPlaying} particles={fx.particleCount}");
             log.LogInfo($"Physical result variant={variant} held={p.CurrentWeapon?.pickupData?.pickupType} ready={ready}");
             stage=14;Time.timeScale=1;
         }
@@ -286,10 +325,24 @@ public class Quick : BasePlugin {
             log.LogInfo($"Test impact landed={__result?.HitLanded} damage={__result?.damageAmount} blocked={__result?.blockedDamageAmount}");
     }
     static bool guarding;
-    [HarmonyPatch(typeof(Player),"get_BlockDown"),HarmonyPostfix]
-    static void HoldBlock(Player __instance,ref bool __result){
-        if(guarding && __instance==subject)__result=true;
+    static Gamepad pad;
+    static void Press(InputAction action,bool down){
+        var buttons=action.controls;
+        for(int j=0;j<buttons.Count;j++){
+            var control=buttons[j];
+            if(control.device.Pointer!=pad.Pointer)continue;
+            InputEventPtr evt;
+            var memory=StateEvent.From(pad,out evt,Unity.Collections.Allocator.Temp);
+            try{
+                InputControlExtensions.WriteValueFromObjectIntoEvent(control,evt,(Il2CppSystem.Object)(down?1f:0f));
+                InputSystem.QueueEvent(evt);
+                log.LogInfo($"Input {action.name} control={control.path} down={down}");
+            }finally{memory.Dispose();}
+            return;
+        }
+        throw new InvalidOperationException("No virtual binding for "+action.name);
     }
+
     static bool rearTested, removed;
     static bool blockChecked; static float blockTime;
     static int trial;
@@ -319,7 +372,7 @@ public class Quick : BasePlugin {
                     if(trial==1 && p.HasShield)p.UnequipShield();
                     blockChecked=true;
                     guarding=true;
-                    p.OnBlockStart(new InputAction.CallbackContext());
+                    Press(p.InputUser.Player.Block,true);
                     blockTime=Time.time;
                     return;
                 }
@@ -337,14 +390,14 @@ public class Quick : BasePlugin {
                         return;
                     }
                     var origin=p.transform.position+dir*2;
-                    var src=new DamageEventSourceDirectionalAttack(target.NetworkObject,true,origin,-dir,-dir,false,false);
+                    var src=new DamageEventSourceDirectionalAttack(trial==1?UnityEngine.Object.FindObjectOfType<GameLevel>().GetComponent<Unity.Netcode.NetworkObject>():target.NetworkObject,trial!=1,origin,-dir,-dir,false,false);
                     p.SetInvulnerable(false);
                     log.LogInfo($"Pre-hit shield={p.HasShield} blocking={p.IsBlocking} down={p.BlockDown} stamina={p.Stamina} angle={p.BlockAngle}");
                     var hit=p.TakeDamage(5,0,DamageType.Slash,src,false,false,false,false,false);
                     log.LogInfo($"Incoming blocking={p.IsBlocking} damage={hit?.damageAmount} blocked={hit?.blockedDamageAmount} stamina={p.Stamina}");
                     p.SetInvulnerable(true);
                     guarding=false;
-                    p.OnBlockCanceled(new InputAction.CallbackContext());
+                    Press(p.InputUser.Player.Block,false);
                     blockTime=Time.time;
                     log.LogInfo($"Block {trial} shield={p.HasShield} active={p.IsEffectActive(power)} duration={p.GetEffectDuration(power)}");
                     return;
@@ -355,6 +408,7 @@ public class Quick : BasePlugin {
                     log.LogInfo($"Interrupted charge active={p.IsEffectActive(power)}");
                 }
                 if(Time.time-blockTime<7f)return;
+                InspectEffects(p);
                 log.LogInfo($"Delayed throw {trial} elapsed={Time.time-blockTime} active={p.IsEffectActive(power)} remaining={p.GetEffectDuration(power)}");
                 blockChecked=false;
             }

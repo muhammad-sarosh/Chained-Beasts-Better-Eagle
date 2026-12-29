@@ -15,6 +15,10 @@ static class Skills
         internal NetworkAgent Mark;
         internal float Until, Progress, BlockStart=-100;
         internal bool CountingHits, Stored;
+        internal PickupType? Expected;
+        internal int Durability;
+        internal ParticleSystem Root;
+        internal readonly List<ParticleSystem> Visuals=new();
         internal float RetryAt, IgnoreUntil;
     }
     static readonly Dictionary<int,State> players=new();
@@ -53,12 +57,39 @@ static class Skills
         return true;
     }
 
+    // The root loops forever but the eye and lights are one-shot children.
+    static void SustainVisuals(Player p,State s)
+    {
+        var root=p.powerThrowPFX;
+        if(!root || !root.gameObject.activeInHierarchy)return;
+        if(root!=s.Root){
+            s.Root=root;
+            s.Visuals.Clear();
+            foreach(var fx in root.GetComponentsInChildren<ParticleSystem>(true))
+                if(fx.name is "EagleEye" or "electricArc" or "light" or "light (1)")
+                    s.Visuals.Add(fx);
+        }
+        foreach(var fx in s.Visuals)
+            if(fx && fx.gameObject.activeInHierarchy && !fx.isPlaying)fx.Play(false);
+    }
+    internal static void CheckCatch(Player p,PickupType type,int durability)
+    {
+        var s=Get(p);
+        s.Expected=type;
+        s.Durability=durability;
+    }
+
     // Keep a separate, single-use entitlement. The native effect may be
     // removed by another game system before the player throws.
     internal static void Maintain(Player p)
     {
         if(!Enabled(p))return;
         var s=Get(p);
+        if(s.Expected.HasValue){
+            var held=p.CurrentWeapon?.pickupData;
+            Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} post-catch expected={s.Expected}/{s.Durability} held={held?.pickupType}/{held?.durability} matched={held?.pickupType==s.Expected && held?.durability==s.Durability}");
+            s.Expected=null;
+        }
         if(p.IsDead || !p.IsSpawned || !Tune.Persist.On)
         {
             s.Stored=false;
@@ -66,6 +97,7 @@ static class Skills
         }
         if(Charged(p))
         {
+            if(s.Stored)SustainVisuals(p,s);
             if(!s.Stored && Time.time>=s.IgnoreUntil)
             {
                 s.Stored=true;
@@ -101,7 +133,7 @@ static class Skills
         }
         s.Stored=false;
         s.IgnoreUntil=Time.time+.25f;
-        Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} launched {missile.pickupType} empowered={missile.powerThrow} stored={stored}");
+        Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} launched {missile.pickupType} empowered={missile.powerThrow} stored={stored} t={Time.time:F2}");
     }
 
     [HarmonyPatch(typeof(Player),"ApplyPowerThrow"), HarmonyPostfix]
@@ -152,15 +184,29 @@ static class Skills
             __state=null;
             if(Secondary || !Tune.Shieldless.On || __0<=0 || __3==null)return;
             var p=__instance.TryCast<Player>();
-            if(!Enabled(p) || p.PlayerData.BeastVariantIndex!=2 || p.HasShield || !p.BlockDown ||
-               p.IsDead || Charged(p) || !p.agentModel)return;
+            if(!Enabled(p) || p.PlayerData.BeastVariantIndex!=2 || p.HasShield ||
+               p.IsDead || !p.agentModel)return;
+            bool pressed=p.BlockDown || (p.InputUser!=null && p.InputUser.Player.Block.IsPressed());
+            Plugin.Logger.LogInfo($"Patient hit t={Time.time:F2} guard={pressed} charged={Charged(p)} stamina={p.Stamina:F1} source={__3.GetIl2CppType().Name}");
+            if(!pressed || Charged(p))return;
             var attack=__3.TryCast<DamageEventSourceDirectionalAttack>();
-            if(attack==null || attack.isUnblockable || !attack.DamageDealer || attack.DamageDealer.IsPlayerTeam)return;
+            if(attack==null)return;
+            var dealer=attack.DamageDealer;
+            var source=attack.SourceNetworkObject;
+            if(!dealer && source){
+                dealer=source.GetComponentInParent<NetworkAgent>();
+                var projectile=source.GetComponent<Projectile>();
+                if(!dealer && projectile)dealer=projectile.throwerAgent;
+            }
+            Plugin.Logger.LogInfo($"Guard source={source?.name} dealer={dealer?.name} unblockable={attack.isUnblockable} ally={dealer?.IsPlayerTeam} melee={attack.isMelee}");
+            if(attack.isUnblockable || (dealer ? dealer.IsPlayerTeam : !Tune.Unknown.On))return;
             var incoming=attack.attackOrigin-p.transform.position;
+            if(!dealer && attack.attackDirection.sqrMagnitude>.0001f)incoming=-attack.attackDirection;
             incoming.y=0;
             if(incoming.sqrMagnitude<.0001f){incoming=-attack.attackDirection;incoming.y=0;}
             var facing=p.agentModel.transform.forward;
             facing.y=0;
+            Plugin.Logger.LogInfo($"Guard angle={Vector3.Angle(facing,incoming):F1} limit={p.BlockAngle*.5f}");
             if(incoming.sqrMagnitude<.0001f || Vector3.Angle(facing,incoming)>p.BlockAngle*.5f)return;
             if(Tune.Perfect.On && Time.time-Get(p).BlockStart>Tune.Window.Value)return;
             __state=p;

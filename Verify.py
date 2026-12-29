@@ -14,6 +14,7 @@ for i, name in enumerate(["Sword", "Sword", "Mace", "Mace", "Spear", "Spear", "S
     if i<6:
         assert f"Recall {name} kill={bool(i%2)}" in case, case
         frames = re.findall(rf"Catch {name} frames=(\d+)",case)
+        assert case.count("matched=True")==1, case
         assert len(frames)==1 and int(frames[0])>1, case
         assert f"held={name} durability={123455-i%2}" in result and result.endswith("drops=0"), result
     else:
@@ -22,6 +23,10 @@ for i, name in enumerate(["Sword", "Sword", "Mace", "Mace", "Spear", "Spear", "S
 
 
 if "Arena Eagle 2 " in log:
+    assert "Guard source=Root dealer= unblockable=False" in log
+    assert log.count("Input Block control=")==4
+    for effect in ("EagleEye", "light", "light (1)"):
+        assert len(re.findall(rf"FX {re.escape(effect)} active=True playing=True particles=[1-9]",log))==2, effect
     assert "Incoming blocking=True damage=0 blocked=5" in log
     assert re.search(r"Rear guard damage=[1-9]\d* active=False", log)
     assert re.search(r"shieldless guard damage=[1-9]\d* cost=10[.,]5 active=True", log)

@@ -59,6 +59,7 @@ internal static class Tune
         ThrowBackstab=new(4,"Throw backstab recharge",0),
         Marker=new(4,"Show player marker",1),
         Shieldless=new(5,"Shieldless charge",1),
+        Unknown=new(5,"Allow unidentified attacks",1),
         Cost=new(5,"Extra stamina cost",35,0,100,5,"%"),
         Perfect=new(5,"Require perfect timing",0),
         Window=new(5,"Perfect window",.25f,.05f,1,.05f," s");

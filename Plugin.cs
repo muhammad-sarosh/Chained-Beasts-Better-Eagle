@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.3")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.4")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -319,9 +319,11 @@ static class Recall
             {
                 p.ReceivePickupRpc(d.pickupType,d.durability,d.specialDurability,d.modelIndex,end,
                     d.originNetworkObjectID,d.hallucinationIndex,d.onFire);
+                Skills.CheckCatch(p,d.pickupType,d.durability);
                 return true;
             }
         }
+        Plugin.Logger.LogInfo($"Ground return {d.pickupType}");
         if (PickupManager.InstanceExists)
             PickupManager.Instance.SpawnPickup(f.Visual.transform.position,Quaternion.identity,d.pickupType,
                 d.durability,d.specialDurability,default,d.modelIndex,Vector3.zero,Vector3.zero,

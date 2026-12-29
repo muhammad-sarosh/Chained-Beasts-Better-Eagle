@@ -18,10 +18,16 @@ elif variant == 1:
     assert "Silent mark applied" in flight
     assert "Live contact melee=True" in charge
 elif variant == 2:
-    assert "shieldless guard damage=" in charge
+    assert "shieldless guard damage=" in charge and "Natural guard health=" in charge
+    assert "Input Block control=" in charge
+    for effect in ("EagleEye", "light", "light (1)"):
+        assert re.search(rf"FX {re.escape(effect)} active=True playing=True particles=[1-9]",charge), effect
 else:
     raise AssertionError(variant)
+assert "Input Throw control=" in flight
+assert flight.count("launched Sword ")==1
 assert flight.count("launched Sword empowered=True")==1
+assert flight.count("matched=True")==1
 assert flight.count("Catch Sword frames=")==1
 assert f"Physical result variant={variant} held=Sword ready={variant==0}" in flight
 print("PASS",["Lethal","Silent","Patient"][variant],"earned, held, threw, recalled, verified hand and charge")
