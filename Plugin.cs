@@ -8,10 +8,11 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.1.5")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.0")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
+    static GameObject Panel;
     internal static bool Replace;
     internal static GameServerLobby Lobby;
     internal static readonly bool[] Chosen = new bool[4];
@@ -20,6 +21,7 @@ public sealed class Plugin : BasePlugin
     public override void Load()
     {
         Logger = Log;
+        Tune.Bind(Config);
         Replace = Config.Bind("Roster", "ReplaceExistingEagle", false,
             "Enable recall on every Eagle and hide the separate lobby choice. Restart after changing.").Value;
         new Harmony("chainedbeasts.bettereagle").PatchAll(typeof(Plugin).Assembly);
@@ -31,15 +33,17 @@ public sealed class Plugin : BasePlugin
     static void Open(GameServerLobby __instance)
     {
         Lobby = __instance;
-        if (!Replace && __instance.IsServer)
+        if (__instance.IsServer && !Panel)
         {
             if (!Il2CppInterop.Runtime.Injection.ClassInjector.IsTypeRegisteredInIl2Cpp<Roster>())
                 Il2CppInterop.Runtime.Injection.ClassInjector.RegisterTypeInIl2Cpp<Roster>();
-            if (!__instance.gameObject.GetComponent<Roster>())
-                __instance.gameObject.AddComponent<Roster>();
+            Panel=new GameObject("Better Eagle controls");
+            UnityEngine.Object.DontDestroyOnLoad(Panel);
+            Panel.AddComponent<Roster>();
         }
         Array.Clear(Chosen, 0, Chosen.Length);
         Recall.Clear();
+        Skills.Clear();
     }
 
     [HarmonyPatch(typeof(GameServerLobby), "OnNetworkDespawn"), HarmonyPrefix]
@@ -52,6 +56,7 @@ public sealed class Roster : MonoBehaviour
     void Update()
     {
         var lobby = Plugin.Lobby;
+        Tune.Update();
         var kb = Keyboard.current;
         if (!lobby || !lobby.IsServer || kb == null) return;
         for (int i = 0; i < 4; i++)
@@ -62,9 +67,10 @@ public sealed class Roster : MonoBehaviour
     void OnGUI()
     {
         var lobby = Plugin.Lobby;
-        if (!lobby || !lobby.IsServer) return;
+        Tune.Draw();
+        if (!lobby || !lobby.IsServer || Plugin.Replace) return;
         float x = (Screen.width - 600) / 2f;
-        GUI.Box(new Rect(x, 4, 600, 62), "Select an Eagle variant, then choose your beast");
+        GUI.Box(new Rect(x, 4, 600, 62), "Choose Eagle in Change Beast. Toggle Better Eagle below.   F9  Settings");
         for (int i = 0; i < 4; i++)
         {
             string label = $"P{i+1}  F{i+5}   " + (Plugin.Chosen[i] ? "Better Eagle" : "Eagle");
@@ -85,7 +91,12 @@ static class Recall
         public Vector3 Start;
         public Quaternion Rotation;
         public float Due, Duration;
-        public int Frames;
+        public int Frames, Damage, Count;
+        public DamageType Kind;
+        public NetworkAgent Target;
+        public Vector3 Offset;
+        public bool Embedded, Pulled;
+        public readonly HashSet<IntPtr> Seen=new();
     }
 
     static readonly List<Flight> flights = new();
@@ -190,11 +201,77 @@ static class Recall
         var visual=Model(p);
         if (!visual) return;
         var f=new Flight {Owner=owner, Data=data, Visual=visual, Start=p.transform.position,
-            Rotation=visual.transform.rotation, Due=Time.time+0.65f};
+            Rotation=visual.transform.rotation, Due=Time.time+Tune.Delay.Value,
+            Target=__result.hitObject.TryCast<NetworkAgent>(), Damage=__result.damageAmount, Kind=p.damageType};
+        f.Embedded=Tune.Embed.On && current.CanEmbed && !__result.killingBlow &&
+            !f.Target.IsPlayerTeam && __result.blockedDamageAmount==0 &&
+            data.pickupType!=PickupType.Mace && data.pickupType!=PickupType.Club_2H;
+        if(f.Embedded) f.Offset=f.Target.transform.InverseTransformPoint(f.Start);
         current.Recalled=true;
         flights.Add(f);
+        Skills.Impact(owner,f.Target,__result);
         Plugin.Logger.LogInfo($"Recall {data.pickupType} kill={__result.killingBlow} durability={data.durability} meshes={visual.transform.childCount}");
     }
+
+    // Damage uses a swept capsule so a fast return cannot skip thin objects.
+    // The visual itself never collides or stops against scenery.
+    static void Hurt(Flight f,NetworkHealthObject target,float fraction,bool scenery)
+    {
+        if(fraction<=0 || !target || !target.IsSpawned || target.IsDead)return;
+        int amount=Mathf.Max(1,Mathf.RoundToInt(f.Damage*fraction));
+        var src=new DamageEventSourceExternalDirectionless(f.Owner.NetworkObject);
+        bool old=Skills.Secondary;
+        Skills.Secondary=true;
+        try
+        {
+            var result=target.TakeDamage(amount,scenery?amount:0,f.Kind,src,false,false,false,false,false);
+            Plugin.Logger.LogDebug($"Return contact {target.name} for {result?.damageAmount}");
+        }
+        finally{Skills.Secondary=old;}
+    }
+    static void Sweep(Flight f,Vector3 from,Vector3 to)
+    {
+        if((to-from).sqrMagnitude<0.000001f || (!Tune.Return.On && !Tune.Scenery.On))return;
+        foreach(var c in Physics.OverlapCapsule(from,to,Tune.Radius.Value))
+        {
+            if(!c)continue;
+            var h=c.GetComponentInParent<NetworkHealthObject>();
+            if(!h || h.IsDead || h==f.Owner || f.Seen.Contains(h.Pointer))continue;
+            var enemy=h.TryCast<Enemy>();
+            if(enemy)
+            {
+                if(enemy.IsPlayerTeam || (!Tune.Repeat.On && enemy==f.Target) ||
+                   (Tune.Cap.On && f.Count>=Tune.Cap.Value) || !Tune.Return.On)continue;
+                f.Seen.Add(h.Pointer);
+                f.Count++;
+                Hurt(f,h,Tune.Return.Factor,false);
+                continue;
+            }
+            var obstacle=h.TryCast<Obstacle>();
+            if(!obstacle || !Tune.Scenery.On || obstacle.TryCast<WarMachine>())continue;
+            if(!Tune.Explosive.On && (obstacle.GetComponentInParent<ArenaTrapBarrelExplosive>() ||
+                obstacle.GetComponentInChildren<ArenaTrapBarrelExplosive>(true) ||
+                obstacle.name.IndexOf("explos",StringComparison.OrdinalIgnoreCase)>=0))continue;
+            f.Seen.Add(h.Pointer);
+            Hurt(f,h,Tune.Scenery.Factor,true);
+        }
+    }
+    [HarmonyPatch]
+    static class DirectHit
+    {
+        internal static Projectile Active;
+        internal static NetworkHealthObject Victim;
+        [HarmonyPatch(typeof(Projectile),"DealDamage"), HarmonyPrefix]
+        static void Begin(Projectile __instance, NetworkHealthObject __0,bool __3)
+        {
+            Active=__3?null:__instance;
+            Victim=__0;
+        }
+        [HarmonyPatch(typeof(Projectile),"DealDamage"), HarmonyPostfix]
+        static void End(){ Active=null; Victim=null; }
+    }
+    internal static bool Direct(Player p,NetworkHealthObject h)=>
+        DirectHit.Active && DirectHit.Active.throwerAgent==p && DirectHit.Victim==h;
 
     static bool Empty(Player p)
     {
@@ -210,15 +287,28 @@ static class Recall
         if (!p || !p.IsSpawned || !f.Visual) return true;
         if (!p.IsDead)
         {
+            if(f.Embedded && !f.Pulled && f.Target && !f.Target.IsDead)
+            {
+                f.Start=f.Target.transform.TransformPoint(f.Offset);
+                f.Visual.transform.position=f.Start;
+            }
             if (Time.time<f.Due) return false;
+            if(!f.Pulled)
+            {
+                f.Pulled=true;
+                if(f.Embedded && f.Target && !f.Target.IsPlayerTeam)
+                    try{Hurt(f,f.Target,Tune.Pull.Factor,false);}catch(Exception ex){Plugin.Logger.LogError(ex);}
+            }
             Vector3 end=p.MainHandTransform ? p.MainHandTransform.position : p.transform.position+Vector3.up;
-            if (f.Duration<=0) f.Duration=Mathf.Clamp(Vector3.Distance(f.Start,end)/23f,0.22f,0.55f);
+            if (f.Duration<=0) f.Duration=Mathf.Clamp(Vector3.Distance(f.Start,end)/Tune.Speed.Value,Tune.Fast.Value,Mathf.Max(Tune.Fast.Value,Tune.Slow.Value));
             float t=Mathf.Clamp01((Time.time-f.Due)/f.Duration);
             float u=t*(0.5f+0.5f*t);
-            var arc=Vector3.up*(2.4f*u*(1f-u));
+            var arc=Vector3.up*(4*Tune.Arc.Value*u*(1f-u));
             var tr=f.Visual.transform;
+            Vector3 previous=tr.position;
             tr.position=f.Start+(end-f.Start)*u+arc;
-            tr.rotation=Quaternion.AngleAxis(360f*u,Vector3.up)*f.Rotation;
+            try{Sweep(f,previous,tr.position);}catch(Exception ex){Plugin.Logger.LogError(ex);}
+            tr.rotation=Quaternion.AngleAxis(360f*Tune.Spin.Value*u,Vector3.up)*f.Rotation;
             f.Frames++;
             if (t<1f) return false;
             Plugin.Logger.LogInfo($"Catch {d.pickupType} frames={f.Frames} distance={Vector3.Distance(f.Start,end):F1} seconds={f.Duration:F2}");
