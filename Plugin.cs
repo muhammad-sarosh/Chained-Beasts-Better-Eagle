@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.1.3")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.1.4")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -159,10 +159,10 @@ static class Recall
         s.Due = Time.time + 1f;
         s.Deadline = s.Due + 5;
         s.Target = __result.hitObject.TryCast<NetworkAgent>();
-        // Keep a qualifying weapon recoverable on nonlethal impacts. Restore
+        // Keep a qualifying weapon recoverable on all qualifying impacts. Restore
         // the pooled projectile before the next throw.
         if (impactDepth > 0 && __instance.convertToPickupOnImpact &&
-            !__instance.neverAPickup && !__result.killingBlow)
+            !__instance.neverAPickup)
         {
             s.Data = __instance.ToPickup();
             s.Reserved = s.Data != null && s.Data.pickupType == s.Type;
@@ -311,7 +311,7 @@ static class Recall
             return true;
         }
         if (s.Due < 0) return false;
-        Locate(s);
+        if (!s.Reserved) Locate(s);
         if (Time.time < s.Due) return false;
         if (!s.CheckedHand)
         {
@@ -345,7 +345,7 @@ static class Recall
             active = s;
             try { s.Target.PopEmbeddedWeapon(s.Embed); }
             finally { active = previous; s.Embed = null; }
-            Locate(s);
+            if (!s.Reserved) Locate(s);
         }
         if (!s.Item) return false;
         if (!s.Item.IsSpawned || s.Item.HasHolder || !s.Matches(s.Item.pickupData)) return true;

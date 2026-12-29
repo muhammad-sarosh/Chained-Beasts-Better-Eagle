@@ -1,3 +1,4 @@
+param([switch]$Batch)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $root=$PSScriptRoot
@@ -8,6 +9,7 @@ python -B Package.py --deploy-test
 if($LASTEXITCODE){throw 'deployment failed'}
 
 Copy-Item work\Quick.dll Smoke\BepInEx\plugins\Quick.dll -Force
+if($Batch){Set-Content Smoke\batch.flag 1} elseif(Test-Path Smoke\batch.flag){Remove-Item -LiteralPath Smoke\batch.flag}
 Set-Content Smoke\quick-test.flag 'Isolated testing'
 $env:SteamAppId=$env:SteamGameId='3569420';$env:TEMP=$env:TMP="$root\work";$proc=Start-Process -FilePath "$root\Smoke\ChainedBeasts.exe" -WorkingDirectory "$root\Smoke" -ArgumentList '-monitor 2 -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -logFile player.log' -PassThru;Start-Sleep 6;Get-Process ChainedBeasts -ErrorAction Ignore | Format-List Id,Path,MainWindowTitle;Get-Content Smoke\player.log -Tail 5
 Get-Content Smoke\BepInEx\LogOutput.log -Tail 10
