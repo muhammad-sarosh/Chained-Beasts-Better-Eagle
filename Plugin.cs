@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.1.1")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.1.2")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -88,9 +88,11 @@ static class Recall
         public float Deadline;
         public float Due = -1;
         public Pickup Item;
-        public readonly HashSet<ulong> Existing = new();
+        public readonly HashSet<(ulong, IntPtr)> Existing = new();
         public readonly HashSet<int> OldEmbeds = new();
-        public Vector3 Contact;
+        public Vector3 Contact, LastPosition;
+        public bool RestoreEmbed;
+        public readonly HashSet<IntPtr> Seen = new();
         public bool CheckedHand;
         public bool Requested;
         public float CheckAt;
@@ -130,7 +132,7 @@ static class Recall
         var shot = new Shot { Owner = owner, Missile = p, Generation = p.LaunchGeneration,
             Type = p.pickupType, Model = p.modelIndex, Origin = p.originNetworkObjectID,
             Deadline = Time.time + 15 };
-        shot.Contact = p.transform.position;
+        shot.LastPosition = shot.Contact = p.transform.position;
         shot.Target = __0 ? __0.TryCast<NetworkAgent>() : null;
         if (shot.Target && shot.Target.embeddedWeapons != null)
         {
@@ -141,7 +143,7 @@ static class Recall
         {
             var items = PickupManager.Instance.activePickups;
             for (int i = 0; i < items.Count; i++)
-                if (items[i]) shot.Existing.Add(items[i].NetworkObjectId);
+                if (items[i]) shot.Existing.Add((items[i].NetworkObjectId, items[i].Pointer));
         }
         shots.Add(shot);
         if (impactDepth > 0) active = shot;
@@ -155,7 +157,16 @@ static class Recall
             __result.damageAmount <= 0 || !__result.hitObject || !__result.hitObject.TryCast<NetworkAgent>()) return;
         s.Due = Time.time + 1f;
         s.Deadline = s.Due + 5;
-        Plugin.Logger.LogInfo($"Impact model={s.Model} origin={s.Origin} durability={__instance.durability} pickup={__instance.convertToPickupOnImpact} embed={__instance.canEmbed}");
+        s.Target = __result.hitObject.TryCast<NetworkAgent>();
+        // Keep a qualifying weapon recoverable on nonlethal impacts. Restore
+        // the pooled projectile before the next throw.
+        if (impactDepth > 0 && __instance.canEmbed && __instance.convertToPickupOnImpact &&
+            !__instance.neverAPickup && !__result.killingBlow)
+        {
+            s.RestoreEmbed = true;
+            __instance.canEmbed = false;
+        }
+        Plugin.Logger.LogInfo($"Impact kill={__result.killingBlow} suppressedEmbed={s.RestoreEmbed} model={s.Model} origin={s.Origin} durability={__instance.durability} pickup={__instance.convertToPickupOnImpact} embed={__instance.canEmbed}");
         Plugin.Logger.LogInfo($"Empowered hit P{s.Owner.PlayerIndex+1}: {s.Type}");
     }
 
@@ -175,7 +186,20 @@ static class Recall
             impactDepth++;
             active = Find(__instance);
         }
-        static void Postfix(Shot __state) { impactDepth--; active = __state; }
+        static void Postfix(Projectile __instance, Shot __state)
+        {
+            impactDepth--;
+            active = __state;
+            if (!__instance || shots.Count == 0) return;
+            var s = Find(__instance);
+            if (s == null) return;
+            s.LastPosition = __instance.transform.position;
+            if (s.RestoreEmbed)
+            {
+                __instance.canEmbed = true;
+                s.RestoreEmbed = false;
+            }
+        }
     }
 
     [HarmonyPatch(typeof(NetworkAgent), "EmbedProjectile"), HarmonyPrefix]
@@ -216,6 +240,8 @@ static class Recall
     // pickup, or choose arbitrarily between two otherwise identical drops.
     static void Locate(Shot s)
     {
+        if (s.Missile && s.Missile.LaunchGeneration == s.Generation && !s.Missile.returnedToPool)
+            s.LastPosition = s.Missile.transform.position;
         if (s.Embed != null && (!s.Target || !s.Target.embeddedWeapons.Contains(s.Embed))) s.Embed = null;
         if (s.Item || s.Embed != null) return;
         if (s.Target && s.Target.embeddedWeapons != null)
@@ -237,10 +263,13 @@ static class Recall
         for (int j = 0; j < items.Count; j++)
         {
             var item = items[j];
-            if (!item || !item.IsSpawned || s.Existing.Contains(item.NetworkObjectId) ||
-                !s.Matches(item.pickupData) || item.HasHolder) continue;
+            if (!item || !item.IsSpawned || s.Existing.Contains((item.NetworkObjectId, item.Pointer)) ||
+                item.pickupData == null || item.pickupData.pickupType != s.Type) continue;
+            if (s.Seen.Add(item.Pointer))
+                Plugin.Logger.LogInfo($"New {s.Type} id={item.NetworkObjectId} holder={item.HasHolder} model={item.pickupData.modelIndex} origin={item.pickupData.originNetworkObjectID} distance={Vector3.Distance(item.transform.position, s.LastPosition):F1}");
+            if (!s.Matches(item.pickupData) || item.HasHolder) continue;
             var pos = item.transform.position;
-            bool close = Vector3.Distance(pos, s.Contact) < 4f ||
+            bool close = Vector3.Distance(pos, s.LastPosition) < 4f || Vector3.Distance(pos, s.Contact) < 4f ||
                 (s.Target && Vector3.Distance(pos, s.Target.transform.position) < 3f) ||
                 (s.Missile && s.Missile.LaunchGeneration == s.Generation &&
                  Vector3.Distance(pos, s.Missile.transform.position) < 2f);
