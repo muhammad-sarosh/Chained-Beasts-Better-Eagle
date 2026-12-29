@@ -89,13 +89,13 @@ static class Recall
     }
 
     static readonly List<Flight> flights = new();
-    static readonly Dictionary<IntPtr, bool> suppressed = new();
+
 
     internal static void Clear()
     {
         foreach (var f in flights) if (f.Visual) UnityEngine.Object.Destroy(f.Visual);
         flights.Clear();
-        suppressed.Clear();
+
     }
 
     // Copy only the mesh and material references. The returning model never
@@ -128,55 +128,60 @@ static class Recall
         return null;
     }
 
-    // A killing blow may leave the projectile in flight for another frame.
-    // Keep pickup conversion disabled until the game finishes with it.
-    [HarmonyPatch(typeof(Projectile),"Launch"), HarmonyPrefix]
-    static void Restore(Projectile __instance)
+    // The game issues its drop RPC before it knows the damage result.
+    // Hold just the matching drop for the duration of this contact.
+    sealed class ContactState
     {
-        if (suppressed.Remove(__instance.Pointer, out bool canEmbed))
-        {
-            __instance.canEmbed = canEmbed;
-            __instance.neverAPickup = false;
-            __instance.convertToPickupOnImpact = true;
-        }
+        public Projectile Missile;
+        public bool CanEmbed, Recalled;
+        public Action Drop;
     }
+    [ThreadStatic] static ContactState current;
 
-    static readonly HashSet<IntPtr> pending = new();
-
-    static bool Eligible(Projectile p)
-    {
-        if (!p.IsServer || !p.powerThrow || p.isReflection || p.firedByTrap ||
-            !p.throwerAgent || !p.convertToPickupOnImpact || p.neverAPickup) return false;
-        var owner = p.throwerAgent.TryCast<Player>();
-        if (!owner || owner.PlayerData == null || owner.PlayerData.BeastType != BeastType.Eagle) return false;
-        int slot=owner.PlayerIndex;
-        return Plugin.Replace || ((uint)slot<4 && Plugin.Chosen[slot]);
-    }
-
-    // The game decides whether to embed/drop a weapon before DealDamage returns.
     [HarmonyPatch(typeof(Projectile),"HandleTriggerWithAgent"), HarmonyPrefix]
-    static void Contact(Projectile __instance, out bool __state)
+    static void Contact(Projectile __instance, out ContactState __state)
     {
+        __state=current;
+        current=null;
         var p=__instance;
-        __state=Eligible(p) && pending.Add(p.Pointer);
-        if (!__state) return;
-        suppressed[p.Pointer]=p.canEmbed;
+        if (!p.IsServer || !p.powerThrow || p.isReflection || p.firedByTrap ||
+            !p.throwerAgent || !p.convertToPickupOnImpact || p.neverAPickup) return;
+        var owner=p.throwerAgent.TryCast<Player>();
+        if (!owner || owner.PlayerData==null || owner.PlayerData.BeastType!=BeastType.Eagle) return;
+        int slot=owner.PlayerIndex;
+        if (!Plugin.Replace && ((uint)slot>=4 || !Plugin.Chosen[slot])) return;
+        current=new ContactState {Missile=p,CanEmbed=p.canEmbed};
         p.canEmbed=false;
-        p.neverAPickup=true;
-        p.convertToPickupOnImpact=false;
+    }
+
+    [HarmonyPatch(typeof(PickupManager),"CreatePickupRpc"), HarmonyPrefix]
+    static bool Hold(PickupManager __instance, Vector3 __0, Quaternion __1, PickupType __2,
+        int __3, int __4, EnemyType __5, int __6, Vector3 __7, Vector3 __8, ulong __9, int __10, bool __11)
+    {
+        var state=current;
+        if (state==null || state.Drop!=null) return true;
+        var p=state.Missile;
+        if (__2!=p.pickupType || __3!=p.durability || __6!=p.modelIndex ||
+            __9!=p.originNetworkObjectID || __10!=p.hallucinationIndex) return true;
+        state.Drop=()=>__instance.CreatePickupRpc(__0,__1,__2,__3,__4,__5,__6,__7,__8,__9,__10,__11);
+        return false;
     }
 
     [HarmonyPatch(typeof(Projectile),"HandleTriggerWithAgent"), HarmonyPostfix]
-    static void EndContact(Projectile __instance, bool __state)
+    static void EndContact(Projectile __instance, ContactState __state)
     {
-        if (__state && pending.Remove(__instance.Pointer)) Restore(__instance);
+        var state=current;
+        current=__state;
+        if(state==null)return;
+        if(__instance) __instance.canEmbed=state.CanEmbed;
+        if(!state.Recalled)state.Drop?.Invoke();
     }
 
     [HarmonyPatch(typeof(Projectile),"DealDamage"), HarmonyPostfix]
     static void Hit(Projectile __instance, DamageEventData __result, bool __3)
     {
         var p = __instance;
-        if (__3 || !pending.Contains(p.Pointer) ||
+        if (__3 || current==null || current.Missile!=p || current.Recalled ||
             __result == null || !__result.HitLanded || __result.damageAmount<=0 ||
             !__result.hitObject || !__result.hitObject.TryCast<NetworkAgent>()) return;
         var owner=p.throwerAgent.TryCast<Player>();
@@ -186,7 +191,7 @@ static class Recall
         if (!visual) return;
         var f=new Flight {Owner=owner, Data=data, Visual=visual, Start=p.transform.position,
             Rotation=visual.transform.rotation, Due=Time.time+0.65f};
-        pending.Remove(p.Pointer);
+        current.Recalled=true;
         flights.Add(f);
         Plugin.Logger.LogInfo($"Recall {data.pickupType} kill={__result.killingBlow} durability={data.durability} meshes={visual.transform.childCount}");
     }
