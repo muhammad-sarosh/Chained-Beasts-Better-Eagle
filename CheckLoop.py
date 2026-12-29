@@ -6,6 +6,8 @@ from pathlib import Path
 log = Path(sys.argv[1] if len(sys.argv)>1 else "Smoke/BepInEx/LogOutput.log").read_text(encoding="utf-8-sig",errors="replace")
 assert "[Error" not in log, "Loader or loop error"
 variant = int(re.search(r"Arena Eagle (\d) Swords shield=True",log)[1])
+for v in range(3):
+    assert f"Test switch requested={v} actual={v} held=Sword shield=True" in log
 assert "Melee start" in log and "ready=False enemy=" in log
 charge, flight = log.split("Delayed physical throw ready=True",1)
 assert "After melee" in charge and "ready=True targetHealth=" in charge

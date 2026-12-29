@@ -40,6 +40,41 @@ public class Quick : BasePlugin {
             if(handle!=IntPtr.Zero && IsWindowVisible(handle)!=show)ShowWindowAsync(handle,show?4:0);
         }
     }
+ static int cycle;
+ static readonly string[] names={"Lethal","Silent","Patient"};
+ static void Switch(Player p,int v){
+    if(!p || !p.IsServer || !p.IsSpawned || p.PlayerIndex!=0 || p.PlayerData?.BeastType!=BeastType.Eagle)return;
+    if(p.PlayerData.BeastVariantIndex!=v){
+        p.AttackEffects.CancelTimedEffect(NetworkAttackEffects.eType.PowerThrow);
+        AccessTools.Method(typeof(BetterEagle.Plugin).Assembly.GetType("BetterEagle.Skills"),"Clear").Invoke(null,null);
+        p.PlayerData.SetBeastType(BeastType.Eagle,v);
+    }
+    variant=p.PlayerData.BeastVariantIndex;
+    log.LogInfo($"Test switch requested={v} actual={variant} held={p.CurrentWeapon?.pickupData?.pickupType} shield={p.HasShield}");
+ }
+ static void Keys(){
+    var kb=Keyboard.current;
+    if(kb==null || stage!=13 || Application.isBatchMode)return;
+    for(int v=0;v<3;v++)
+        if(kb[(Key)((int)Key.F1+v)].wasPressedThisFrame && UnityEngine.Object.FindObjectOfType<GameLevel>())
+            Switch(UnityEngine.Object.FindObjectOfType<Player>(),v);
+ }
+ [HarmonyPatch(typeof(Projectile),"EmbedInTarget"),HarmonyPrefix]
+ static void EmbedTrace(Projectile __instance,WeaponEmbedTarget __1){
+    if(stage==13 && __instance.throwerAgent && __instance.throwerAgent.TryCast<Player>())
+        log.LogInfo($"Embed {__instance.pickupType} powered={__instance.powerThrow} target={__1?.name} shield={__1?.isShield} agent={__1?.GetComponentInParent<NetworkAgent>()?.name}");
+ }
+ [HarmonyPatch(typeof(NetworkAgent),"ReceivePickupRpc"),HarmonyPrefix]
+ static void PickupTrace(NetworkAgent __instance,PickupType __0){
+    if(stage==13 && __instance.TryCast<Player>())log.LogInfo($"Pickup t={Time.time:F2} incoming={__0} held={__instance.CurrentWeapon?.pickupData?.pickupType}");
+ }
+ public sealed class Banner:MonoBehaviour {
+    public Banner(IntPtr ptr):base(ptr){}
+    void OnGUI(){
+        if(stage!=13 || !UnityEngine.Object.FindObjectOfType<GameLevel>())return;
+        GUI.Box(new Rect(Screen.width/2-178,6,356,28),$"F1 Lethal    F2 Silent    F3 Patient     |    {names[variant]} Eagle");
+    }
+ }
  static int stage, variant=2;
  static float next;
  static BepInEx.Logging.ManualLogSource log;
@@ -47,7 +82,7 @@ public class Quick : BasePlugin {
     if (!System.IO.File.Exists(System.IO.Path.Combine(Paths.GameRootPath,"quick-test.flag"))) return;
     log=Log;
     if(Application.isBatchMode)Application.targetFrameRate=90;
-    else {Application.runInBackground=true; Preview.Set(false);}
+    else {Application.runInBackground=true; Preview.Set(false); AddComponent<Banner>();}
     new Harmony("local.eagletest").PatchAll(typeof(Quick));
  }
  [HarmonyPatch(typeof(Platforms.Steam),"WriteFile"),HarmonyPrefix]
@@ -104,6 +139,7 @@ public class Quick : BasePlugin {
  static void Menu(GameManager __instance){
     if(!Application.isBatchMode && stage<13)Preview.Set(false);
     CheckController();
+    Keys();
     if(stage==12 && Time.realtimeSinceStartup>=next){
         var session=NetworkSession.Instance;
         log.LogInfo($"Pause check paused={session.IsPaused} scale={Time.timeScale}");
@@ -123,6 +159,14 @@ public class Quick : BasePlugin {
  [HarmonyPatch(typeof(GameServerLobby),"Update"),HarmonyPostfix]
  static void Lobby(GameServerLobby __instance){
     var g=__instance;
+    if(stage==13 && g.IsServer && g.uiState!=null && g.uiState.connected[0] && !g.uiState.gameStarting && g.uiState.GetState(0)==GameServerLobby.eState.READY && !Wait(1)){
+        if(g.uiState.beastIndex[0]!=(int)BeastType.Eagle)return;
+        variant=g.uiState.beastVariantIndex[0];
+        ((bool[])AccessTools.Field(typeof(BetterEagle.Plugin),"Chosen").GetValue(null))[0]=true;
+        stage=7;
+        g.HandleGameStart();
+        return;
+    }
     if(stage==6 && g.uiState!=null && !Wait(4)){log.LogInfo($"Ready={g.uiState.allReady} starting={g.uiState.gameStarting}");if(!g.uiState.gameStarting && g.uiState.GetState(0)==GameServerLobby.eState.READY){stage=7;g.HandleGameStart();}return;}
     if(stage<2||stage>=6||!NetworkSession.InstanceExists||g.uiState==null||Wait(0.65f))return;
     var locals=NetworkSession.Instance.LocalClients;
@@ -211,6 +255,11 @@ public class Quick : BasePlugin {
     static void Arena(Player p){
         if(Time.time>deadline){log.LogError($"Loop timed out at {step}");stage=14;return;}
         bool ready=p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow);
+        if(cycle<3){
+            Switch(p,(variant+1)%3);
+            cycle++;
+            return;
+        }
         if(step==0 || step==2){
             if(step==2 && Time.time<due)return;
             target=null;
