@@ -1,0 +1,26 @@
+"""Check one isolated arena loop with natural projectile collisions."""
+import re
+import sys
+from pathlib import Path
+
+log = Path(sys.argv[1] if len(sys.argv)>1 else "Smoke/BepInEx/LogOutput.log").read_text(encoding="utf-8-sig",errors="replace")
+assert "[Error" not in log, "Loader or loop error"
+variant = int(re.search(r"Arena Eagle (\d) Swords shield=True",log)[1])
+assert "Melee start" in log and "ready=False enemy=" in log
+charge, flight = log.split("Delayed physical throw ready=True",1)
+assert "After melee" in charge and "ready=True targetHealth=" in charge
+assert "launched Sword" not in charge
+if variant == 0:
+    assert re.search(r"Live contact melee=True .*kill=True",charge)
+    assert "Recall Sword kill=True" in flight
+elif variant == 1:
+    assert "Silent mark applied" in flight
+    assert "Live contact melee=True" in charge
+elif variant == 2:
+    assert "shieldless guard damage=" in charge
+else:
+    raise AssertionError(variant)
+assert flight.count("launched Sword empowered=True")==1
+assert flight.count("Catch Sword frames=")==1
+assert f"Physical result variant={variant} held=Sword ready={variant==0}" in flight
+print("PASS",["Lethal","Silent","Patient"][variant],"earned, held, threw, recalled, verified hand and charge")
