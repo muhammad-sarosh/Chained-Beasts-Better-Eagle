@@ -21,12 +21,38 @@ public class Quick : BasePlugin {
  static bool NoSave(ref Il2CppSystem.Threading.Tasks.Task __result){
     __result=Il2CppSystem.Threading.Tasks.Task.CompletedTask; return false;
  }
+ static float nextDeviceCheck;
+ static IntPtr lastDevice;
+ static void CheckController(){
+    if(stage<2 || Time.realtimeSinceStartup<nextDeviceCheck || !NetworkSession.InstanceExists)return;
+    nextDeviceCheck=Time.realtimeSinceStartup+1;
+    var locals=NetworkSession.Instance.LocalClients;
+    if(locals.Cast<Il2CppSystem.Collections.Generic.ICollection<ClientIdentifier>>().Count!=1)return;
+    var c=locals[0];
+    var pad=Gamepad.current;
+    if(pad==null || !pad.added || !pad.enabled){lastDevice=IntPtr.Zero;return;}
+    var input=GameInput.GetClientInput(c);
+    if(input==null)return;
+    var user=input.TryCast<GameInput.LocalUser>();
+    if(user==null)return;
+    if(GameInput.GetClientDevice(c)?.Pointer!=pad.Pointer || user.Device?.Pointer!=pad.Pointer){
+        log.LogInfo($"P1 switching from {GameInput.GetClientDevice(c)?.displayName} to {pad.displayName}");
+        user.ReassignDevice(pad);
+        GameInput.assignedDevices[c]=pad;
+        GameInput.clientsAwaitingDeviceReplacement?.Remove(c);
+    }
+    if(lastDevice!=pad.Pointer && GameInput.GetClientDevice(c)?.Pointer==pad.Pointer && user.Device?.Pointer==pad.Pointer){
+        log.LogInfo($"P1 input verified: {pad.displayName} ({pad.layout})");
+        lastDevice=pad.Pointer;
+    }
+ }
  static bool Wait(float delay){
     if(Time.realtimeSinceStartup<next)return true;
     next=Time.realtimeSinceStartup+delay;return false;
  }
  [HarmonyPatch(typeof(GameManager),"Update"),HarmonyPostfix]
  static void Menu(GameManager __instance){
+    CheckController();
     if(stage==12 && Time.realtimeSinceStartup>=next){
         var session=NetworkSession.Instance;
         log.LogInfo($"Pause check paused={session.IsPaused} scale={Time.timeScale}");
@@ -43,7 +69,7 @@ public class Quick : BasePlugin {
     if(stage==6 && g.uiState!=null && !Wait(4)){log.LogInfo($"Ready={g.uiState.allReady} starting={g.uiState.gameStarting}");if(!g.uiState.gameStarting && g.uiState.GetState(0)==GameServerLobby.eState.READY){stage=7;g.HandleGameStart();}return;}
     if(stage<2||stage>=6||!NetworkSession.InstanceExists||g.uiState==null||Wait(0.65f))return;
     var locals=NetworkSession.Instance.LocalClients;
-    if(locals.Cast<Il2CppSystem.Collections.Generic.ICollection<ClientIdentifier>>().Count==0){ NetworkManagerEx.Instance.Transport.AddLocalClient(Keyboard.current);next+=2;return;}
+    if(locals.Cast<Il2CppSystem.Collections.Generic.ICollection<ClientIdentifier>>().Count==0){ NetworkManagerEx.Instance.Transport.AddLocalClient((InputDevice)Gamepad.current ?? Keyboard.current);next+=2;return;}
     var c=locals[0];int i=(int)c.PlayerIndex;
     if(i!=0||!g.uiState.connected[i])return;
     var st=g.uiState.GetState(i);
