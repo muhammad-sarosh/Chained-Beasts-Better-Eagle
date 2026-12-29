@@ -46,7 +46,11 @@ public class Quick : BasePlugin {
     var input=GameInput.GetClientInput(c);
     if(input==null)return;
     var user=input.TryCast<GameInput.LocalUser>();
-    if(user==null)return;
+    if(user==null){
+        if(lastDevice!=pad.Pointer)log.LogInfo($"Global input device={input.Device?.displayName}, assigned={GameInput.GetClientDevice(c)?.displayName}");
+        lastDevice=pad.Pointer;
+        return;
+    }
     if(GameInput.GetClientDevice(c)?.Pointer!=pad.Pointer || user.Device?.Pointer!=pad.Pointer){
         log.LogInfo($"P1 switching from {GameInput.GetClientDevice(c)?.displayName} to {pad.displayName}");
         user.ReassignDevice(pad);
@@ -73,7 +77,7 @@ public class Quick : BasePlugin {
         next=Time.realtimeSinceStartup+1;
     }
     if(stage>1||__instance.State!=GameManager.eState.MENU||Wait(2))return;
-    if(stage++==1){log.LogInfo("Local host");__instance.HostSinglePlayer();}
+    if(stage++==1){if(Preferred()!=null && !System.IO.File.Exists(System.IO.Path.Combine(Paths.GameRootPath,"batch.flag")))__instance.HostLocalServer();else __instance.HostSinglePlayer();}
  }
  [HarmonyPatch(typeof(GameServerLobby),"Update"),HarmonyPostfix]
  static void Lobby(GameServerLobby __instance){
