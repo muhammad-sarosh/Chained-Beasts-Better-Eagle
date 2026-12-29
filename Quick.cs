@@ -15,6 +15,7 @@ public class Quick : BasePlugin {
  public override void Load(){
     if (!System.IO.File.Exists(System.IO.Path.Combine(Paths.GameRootPath,"quick-test.flag"))) return;
     log=Log;
+    if(Application.isBatchMode)Application.targetFrameRate=90;
     new Harmony("local.eagletest").PatchAll(typeof(Quick));
  }
  [HarmonyPatch(typeof(Platforms.Steam),"WriteFile"),HarmonyPrefix]
@@ -153,6 +154,10 @@ public class Quick : BasePlugin {
     if(p.PlayerData.BeastType==BeastType.Eagle && (!p.CurrentWeapon || p.CurrentWeapon.WeaponClass==WeaponClass.Unarmed))
         p.ReceivePickupRpc(PickupType.Sword,123456,0,0,p.transform.position,0,-1,false);
  }
+    [HarmonyPatch(typeof(Player),"PerformBackstabActions"), HarmonyPostfix]
+    static void Backstab(Player __instance){
+        if(stage==16 && __instance==subject)log.LogInfo("Player backstab actions");
+    }
     static bool physical;
     static Player subject;
     // End-to-end arena check. Only stage 15 uses synthetic launch contacts.
