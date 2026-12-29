@@ -112,7 +112,7 @@ public class Quick : BasePlugin {
         contact=true;
         log.LogInfo($"Launch {trial} powered={proj.powerThrow} durability={proj.durability}");
         if(trial==7)proj.LandedOnGround(proj.transform.position,true);
-        else if(target && !target.IsDead)proj.HandleTriggerWithAgent(target);
+        else if(target && !target.IsDead){proj.transform.position=target.transform.position+Vector3.up;proj.HandleTriggerWithAgent(target);}
     }
     static int trial;
     static Enemy target;
