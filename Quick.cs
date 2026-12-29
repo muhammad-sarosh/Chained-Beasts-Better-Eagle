@@ -201,7 +201,7 @@ public class Quick : BasePlugin {
                 if(!blockChecked){
                     blockChecked=true;
                     guarding=true;
-                    p.OnBlockStart(default);
+                    p.OnBlockStart(new InputAction.CallbackContext());
                     blockTime=Time.time;
                     return;
                 }
@@ -215,7 +215,7 @@ public class Quick : BasePlugin {
                     log.LogInfo($"Incoming blocking={p.IsBlocking} damage={hit?.damageAmount} blocked={hit?.blockedDamageAmount}");
                     p.SetInvulnerable(true);
                     guarding=false;
-                    p.OnBlockCanceled(default);
+                    p.OnBlockCanceled(new InputAction.CallbackContext());
                     blockTime=Time.time;
                     log.LogInfo($"Block {trial} shield={p.HasShield} active={p.IsEffectActive(power)} duration={p.GetEffectDuration(power)}");
                     return;
