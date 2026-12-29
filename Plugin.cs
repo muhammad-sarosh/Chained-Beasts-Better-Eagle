@@ -130,14 +130,14 @@ static class Recall
 
     // A killing blow may leave the projectile in flight for another frame.
     // Keep pickup conversion disabled until the game finishes with it.
-    [HarmonyPatch(typeof(Projectile),"OnDespawn"), HarmonyPostfix]
+    [HarmonyPatch(typeof(Projectile),"Launch"), HarmonyPrefix]
     static void Restore(Projectile __instance)
     {
         if (suppressed.Remove(__instance.Pointer, out bool canEmbed))
         {
             __instance.canEmbed = canEmbed;
             __instance.neverAPickup = false;
-            __instance.convertToPickupOnImpact = true;
+            // Launch assigns convertToPickupOnImpact for this throw.
         }
     }
 
