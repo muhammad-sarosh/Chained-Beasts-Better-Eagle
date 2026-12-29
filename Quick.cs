@@ -10,7 +10,7 @@ using System;
 [HarmonyPatch]
 public class Quick : BasePlugin {
  static int stage;
- static float next, snapshot;
+ static float next;
  static BepInEx.Logging.ManualLogSource log;
  public override void Load(){
     if (!System.IO.File.Exists(System.IO.Path.Combine(Paths.GameRootPath,"quick-test.flag"))) return;
@@ -27,13 +27,8 @@ public class Quick : BasePlugin {
  }
  [HarmonyPatch(typeof(GameManager),"Update"),HarmonyPostfix]
  static void Menu(GameManager __instance){
-    if(stage>=5 && Time.realtimeSinceStartup>snapshot){
-        snapshot=Time.realtimeSinceStartup+5;
-        log.LogInfo($"State {__instance.State} stage={stage} scale={Time.timeScale}");
-        ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(Paths.GameRootPath,"check.png"));
-    }
     if(stage>1||__instance.State!=GameManager.eState.MENU||Wait(2))return;
-    if(stage++==1){log.LogInfo("Local host");__instance.HostLocalServer();}
+    if(stage++==1){log.LogInfo("Local host");__instance.HostSinglePlayer();}
  }
  [HarmonyPatch(typeof(GameServerLobby),"Update"),HarmonyPostfix]
  static void Lobby(GameServerLobby __instance){
@@ -68,10 +63,13 @@ public class Quick : BasePlugin {
  }
  [HarmonyPatch(typeof(GameLevel),"Update"),HarmonyPostfix]
  static void Level(GameLevel __instance){
-    if(stage>=10||!__instance.IsReady||Wait(1))return;
+    if(stage>=11||!__instance.IsReady||Wait(1))return;
     var p=UnityEngine.Object.FindObjectOfType<Player>();
     if(!p||p.PlayerData==null)return;
     log.LogInfo($"Arena {p.PlayerData.BeastType} {p.PlayerData.BeastVariantIndex} {p.CurrentWeapon?.WeaponClass}");
+    if(stage==10){stage=11;return;}
     stage=10;
+    if(p.PlayerData.BeastType==BeastType.Eagle && (!p.CurrentWeapon || p.CurrentWeapon.WeaponClass==WeaponClass.Unarmed))
+        p.ReceivePickupRpc(PickupType.Sword,int.MaxValue-1,0,0,p.transform.position,0,-1,false);
  }
 }
