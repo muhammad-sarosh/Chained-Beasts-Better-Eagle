@@ -52,7 +52,7 @@ internal static class Tune
         ByHits=new(3,"Count hits instead of damage",0),
         Hits=new(3,"Hits per charge",5,1,15,1,""),
         Damage=new(3,"Damage per charge",100,10,500,5," HP"),
-        Mark=new(4,"Mark on empowered hit",1),
+        Mark=new(4,"Mark on melee backstab",1),
         Bonus=new(4,"Next attack bonus",15,0,50,1,"%"),
         Life=new(4,"Mark lifetime",6,1,20,.5f," s"),
         ThrowConsumes=new(4,"Direct throws consume",1),

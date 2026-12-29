@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.4")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.5")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -144,13 +144,14 @@ static class Recall
     sealed class ContactState
     {
         public Projectile Missile;
-        public bool CanEmbed, Recalled;
+        public bool CanEmbed, Recalled, Shield;
+        public NetworkAgent Agent;
         public Action Drop;
     }
     [ThreadStatic] static ContactState current;
 
     [HarmonyPatch(typeof(Projectile),"HandleTriggerWithAgent"), HarmonyPrefix]
-    static void Contact(Projectile __instance, out ContactState __state)
+    static void Contact(Projectile __instance, NetworkAgent __0, out ContactState __state)
     {
         __state=current;
         current=null;
@@ -161,7 +162,7 @@ static class Recall
         if (!owner || owner.PlayerData==null || owner.PlayerData.BeastType!=BeastType.Eagle) return;
         int slot=owner.PlayerIndex;
         if (!Plugin.Replace && ((uint)slot>=4 || !Plugin.Chosen[slot])) return;
-        current=new ContactState {Missile=p,CanEmbed=p.canEmbed};
+        current=new ContactState {Missile=p,CanEmbed=p.canEmbed,Agent=__0,Shield=__0 && __0.HasShield};
         p.canEmbed=false;
     }
 
@@ -182,6 +183,8 @@ static class Recall
     static void EndContact(Projectile __instance, ContactState __state)
     {
         var state=current;
+        if(state!=null && !state.Recalled && state.Shield && state.Agent && !state.Agent.HasShield && __instance)
+            StartFlight(__instance,state.Agent,null);
         current=__state;
         if(state==null)return;
         if(__instance) __instance.canEmbed=state.CanEmbed;
@@ -196,8 +199,19 @@ static class Recall
     {
         var p = __instance;
         if (__3 || current==null || current.Missile!=p || current.Recalled ||
-            __result == null || !__result.HitLanded || __result.damageAmount<=0 ||
-            !__result.hitObject || !__result.hitObject.TryCast<NetworkAgent>()) return;
+            __result==null || !__result.hitObject)return;
+        var agent=__result.hitObject.TryCast<NetworkAgent>();
+        if(!agent || agent.IsPlayerTeam)return;
+        Plugin.Logger.LogInfo($"Impact {p.pickupType} landed={__result.HitLanded} damage={__result.damageAmount} blocked={__result.blockedDamageAmount} kill={__result.killingBlow}");
+        if(__result.damageAmount<=0 && __result.blockedDamageAmount<=0 && !__result.killingBlow)return;
+        StartFlight(p,agent,__result);
+    }
+
+    static void StartFlight(Projectile p,NetworkAgent agent,DamageEventData result)
+    {
+        if(!agent || agent.IsPlayerTeam || current.Recalled)return;
+        bool killed=result?.killingBlow==true;
+        bool shieldOnly=result==null || (result.damageAmount<=0 && !killed);
         var owner=p.throwerAgent.TryCast<Player>();
         var data=p.ToPickup();
         if (data==null || data.pickupType!=p.pickupType) return;
@@ -205,22 +219,23 @@ static class Recall
         if (!visual) return;
         var f=new Flight {Owner=owner, Data=data, Visual=visual, Start=p.transform.position,
             Rotation=visual.transform.rotation, Due=Time.time+Tune.Delay.Value,
-            Target=__result.hitObject.TryCast<NetworkAgent>(), Damage=__result.damageAmount, Kind=p.damageType};
-        f.Embedded=Tune.Embed.On && current.CanEmbed && !__result.killingBlow &&
-            !f.Target.IsPlayerTeam && __result.blockedDamageAmount==0 &&
+            Target=agent, Damage=result?.damageAmount??0, Kind=p.damageType};
+        f.Embedded=Tune.Embed.On && current.CanEmbed && !shieldOnly && !killed &&
+            !f.Target.IsPlayerTeam && result.blockedDamageAmount==0 &&
             data.pickupType!=PickupType.Mace && data.pickupType!=PickupType.Club_2H;
         if(f.Embedded) f.Offset=f.Target.transform.InverseTransformPoint(f.Start);
         current.Recalled=true;
         flights.Add(f);
-        Skills.Impact(owner,f.Target,__result);
-        Plugin.Logger.LogInfo($"Recall {data.pickupType} kill={__result.killingBlow} durability={data.durability} meshes={visual.transform.childCount} hold={Tune.Delay.Value}");
+        if(!shieldOnly)Skills.Impact(owner,f.Target,result);
+        else Plugin.Logger.LogInfo("Shield recall");
+        Plugin.Logger.LogInfo($"Recall {data.pickupType} kill={killed} durability={data.durability} meshes={visual.transform.childCount} hold={Tune.Delay.Value}");
     }
 
     // Damage uses a swept capsule so a fast return cannot skip thin objects.
     // The visual itself never collides or stops against scenery.
     static void Hurt(Flight f,NetworkHealthObject target,float fraction,bool scenery)
     {
-        if(fraction<=0 || !target || !target.IsSpawned || target.IsDead)return;
+        if(f.Damage<=0 || fraction<=0 || !target || !target.IsSpawned || target.IsDead)return;
         int amount=Mathf.Max(1,Mathf.RoundToInt(f.Damage*fraction));
         var src=new DamageEventSourceExternalDirectionless(f.Owner.NetworkObject);
         bool old=Skills.Secondary;

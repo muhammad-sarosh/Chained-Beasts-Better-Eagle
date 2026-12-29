@@ -22,6 +22,15 @@ for i, name in enumerate(["Sword", "Sword", "Mace", "Mace", "Spear", "Spear", "S
     print("PASS", i, name)
 
 
+for i,name in [(8,"Sword"),(9,"Spear")]:
+    before,case=log.split(f"CASE {i} {name} ",1)
+    assert "Shield before=True" in before.splitlines()[-2], before.splitlines()[-2:]
+    case=case.split("Charge after trial",1)[0]
+    assert "Shield recall" in case and "Requested shield shatter" in case,case
+    assert "Shield after=False" in case and case.count("matched=True")==1,case
+    assert f"RESULT {i} {name} held={name}" in case and "drops=0" in case, case
+    assert case.count("Catch ")==1 and "Silent mark applied" not in case,case
+    print("PASS shield break",name)
 if "Arena Eagle 2 " in log:
     assert "Guard source=Root dealer= unblockable=False" in log
     assert log.count("Input Block control=")==4

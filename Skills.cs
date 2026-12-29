@@ -146,6 +146,16 @@ static class Skills
         Plugin.Logger.LogInfo($"P{__instance.PlayerIndex+1} earned a charge");
     }
 
+    [HarmonyPatch(typeof(Player),"PerformBackstabActions"),HarmonyPostfix]
+    static void MarkBackstab(Player __instance,NetworkAgent __1)
+    {
+        if(Secondary || !Tune.Mark.On || !Enabled(__instance) || __instance.PlayerData.BeastVariantIndex!=1 ||
+            !__1 || __1.IsDead || __1.IsPlayerTeam || Recall.Direct(__instance,__1))return;
+        var s=Get(__instance);
+        s.Mark=__1;
+        s.Until=Time.time+Tune.Life.Value;
+        Plugin.Logger.LogInfo($"Silent mark applied on backstab to {__1.name}");
+    }
     internal static void Impact(Player p,NetworkAgent target,DamageEventData damage)
     {
         if(!target || target.IsPlayerTeam)return;
@@ -156,12 +166,6 @@ static class Skills
                 if(Tune.Refund.On && damage.killingBlow)p.ApplyPowerThrow(4);
                 break;
             case 1:
-                if(Tune.Mark.On && !damage.killingBlow)
-                {
-                    Plugin.Logger.LogInfo("Silent mark applied");
-                    s.Mark=target;
-                    s.Until=Time.time+Tune.Life.Value;
-                }
                 if(Tune.ThrowBackstab.On && damage.isBackstab)p.ApplyPowerThrow(4);
                 break;
         }
