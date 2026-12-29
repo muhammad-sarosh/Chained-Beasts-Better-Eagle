@@ -102,9 +102,18 @@ public class Quick : BasePlugin {
     }
     stage=10;
     if(p.PlayerData.BeastType==BeastType.Eagle && (!p.CurrentWeapon || p.CurrentWeapon.WeaponClass==WeaponClass.Unarmed))
-        p.ReceivePickupRpc(PickupType.Sword,int.MaxValue-1,0,0,p.transform.position,0,-1,false);
+        p.ReceivePickupRpc(PickupType.Sword,123456,0,0,p.transform.position,0,-1,false);
  }
     static Player subject;
+    [HarmonyPatch(typeof(Projectile),"Launch"), HarmonyPostfix]
+    static void Launched(Projectile __instance){
+        var proj=__instance;
+        if(stage!=15||!launched||contact||proj.throwerAgent!=subject||proj.pickupType!=weapons[trial])return;
+        contact=true;
+        log.LogInfo($"Launch {trial} powered={proj.powerThrow} durability={proj.durability}");
+        if(trial==7)proj.LandedOnGround(proj.transform.position,true);
+        else if(target && !target.IsDead)proj.HandleTriggerWithAgent(target);
+    }
     static int trial;
     static Enemy target;
     static float started;
@@ -123,7 +132,7 @@ public class Quick : BasePlugin {
                 if(!target)return;
             }
             if(w?.pickupData?.pickupType!=type){
-                p.ReceivePickupRpc(type,int.MaxValue-1,0,0,p.transform.position,0,-1,false);
+                p.ReceivePickupRpc(type,123456,0,0,p.transform.position,0,-1,false);
                 next=Time.realtimeSinceStartup+0.5f;return;
             }
             target.health.Value=(trial%2==1 && trial<6)?1:200;
@@ -137,24 +146,14 @@ public class Quick : BasePlugin {
             p.ExecuteThrow(w,NetworkAgent.eAttackMode.ThrowWeapon);
             return;
         }
-        if(!contact && Time.time-started<1.2f){
-            foreach(var proj in UnityEngine.Object.FindObjectsOfType<Projectile>()){
-                if(!proj || proj.throwerAgent!=p || proj.pickupType!=type || proj.returnedToPool)continue;
-                contact=true;
-                log.LogInfo($"Projectile {type} powered={proj.powerThrow} collided={proj.HasCollided}");
-                if(trial==7)proj.LandedOnGround(proj.transform.position,true);
-                else if(target && !target.IsDead && !proj.HasCollided)proj.HandleTriggerWithAgent(target);
-                break;
-            }
-        }
         if(Time.time-started<2.4f)return;
         int drops=0;
         var items=PickupManager.Instance.activePickups;
         for(int j=0;j<items.Count;j++){
             var d=items[j]?.pickupData;
-            if(d!=null && d.pickupType==type && d.durability==int.MaxValue-2)drops++;
+            if(d!=null && d.pickupType==type && d.durability>=123445 && d.durability<=123456)drops++;
         }
-        log.LogInfo($"RESULT {trial} {type} held={w?.pickupData?.pickupType} contact={contact} hp={(target?target.health.Value:-1)} drops={drops}");
+        log.LogInfo($"RESULT {trial} {type} held={w?.pickupData?.pickupType} durability={w?.pickupData?.durability} contact={contact} hp={(target?target.health.Value:-1)} drops={drops}");
         trial++;launched=false;next=Time.realtimeSinceStartup+0.6f;
     }
 
