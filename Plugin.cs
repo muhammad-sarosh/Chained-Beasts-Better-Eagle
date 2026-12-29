@@ -141,29 +141,52 @@ static class Recall
         }
     }
 
+    static readonly HashSet<IntPtr> pending = new();
+
+    static bool Eligible(Projectile p)
+    {
+        if (!p.IsServer || !p.powerThrow || p.isReflection || p.firedByTrap ||
+            !p.throwerAgent || !p.convertToPickupOnImpact || p.neverAPickup) return false;
+        var owner = p.throwerAgent.TryCast<Player>();
+        if (!owner || owner.PlayerData == null || owner.PlayerData.BeastType != BeastType.Eagle) return false;
+        int slot=owner.PlayerIndex;
+        return Plugin.Replace || ((uint)slot<4 && Plugin.Chosen[slot]);
+    }
+
+    // The game decides whether to embed/drop a weapon before DealDamage returns.
+    [HarmonyPatch(typeof(Projectile),"HandleTriggerWithAgent"), HarmonyPrefix]
+    static void Contact(Projectile __instance, out bool __state)
+    {
+        var p=__instance;
+        __state=Eligible(p) && pending.Add(p.Pointer);
+        if (!__state) return;
+        suppressed[p.Pointer]=p.canEmbed;
+        p.canEmbed=false;
+        p.neverAPickup=true;
+        p.convertToPickupOnImpact=false;
+    }
+
+    [HarmonyPatch(typeof(Projectile),"HandleTriggerWithAgent"), HarmonyPostfix]
+    static void EndContact(Projectile __instance, bool __state)
+    {
+        if (__state && pending.Remove(__instance.Pointer)) Restore(__instance);
+    }
+
     [HarmonyPatch(typeof(Projectile),"DealDamage"), HarmonyPostfix]
     static void Hit(Projectile __instance, DamageEventData __result, bool __3)
     {
         var p = __instance;
-        if (__3 || !p.IsServer || !p.powerThrow || p.isReflection || p.firedByTrap ||
-            !p.throwerAgent || !p.convertToPickupOnImpact || p.neverAPickup ||
+        if (__3 || !pending.Contains(p.Pointer) ||
             __result == null || !__result.HitLanded || __result.damageAmount<=0 ||
             !__result.hitObject || !__result.hitObject.TryCast<NetworkAgent>()) return;
-        var owner = p.throwerAgent.TryCast<Player>();
-        if (!owner || owner.PlayerData == null || owner.PlayerData.BeastType != BeastType.Eagle) return;
-        int slot=owner.PlayerIndex;
-        if (!Plugin.Replace && ((uint)slot>=4 || !Plugin.Chosen[slot])) return;
+        var owner=p.throwerAgent.TryCast<Player>();
         var data=p.ToPickup();
         if (data==null || data.pickupType!=p.pickupType) return;
         var visual=Model(p);
         if (!visual) return;
         var f=new Flight {Owner=owner, Data=data, Visual=visual, Start=p.transform.position,
             Rotation=visual.transform.rotation, Due=Time.time+0.65f};
-        suppressed[p.Pointer]=p.canEmbed;
-        p.canEmbed=false;
-        p.neverAPickup=true;
-        p.destroyOnImpact=true;
-        p.convertToPickupOnImpact=false;
+        pending.Remove(p.Pointer);
         flights.Add(f);
         Plugin.Logger.LogInfo($"Recall {data.pickupType} kill={__result.killingBlow} durability={data.durability} meshes={visual.transform.childCount}");
     }
