@@ -169,6 +169,11 @@ public class Quick : BasePlugin {
         if(stage==15 && __instance.throwerAgent==subject)
             log.LogInfo($"Test impact landed={__result?.HitLanded} damage={__result?.damageAmount} blocked={__result?.blockedDamageAmount}");
     }
+    static bool guarding;
+    [HarmonyPatch(typeof(Player),"get_BlockDown"),HarmonyPostfix]
+    static void HoldBlock(Player __instance,ref bool __result){
+        if(guarding && __instance==subject)__result=true;
+    }
     static bool blockChecked; static float blockTime;
     static int trial;
     static Enemy target;
@@ -195,7 +200,22 @@ public class Quick : BasePlugin {
                 var power=NetworkAttackEffects.eType.PowerThrow;
                 if(!blockChecked){
                     blockChecked=true;
-                    p.OnBlock(target.transform.position,5,target.NetworkObject,true,false,DamageType.Slash);
+                    guarding=true;
+                    p.OnBlockStart(default);
+                    blockTime=Time.time;
+                    return;
+                }
+                if(guarding){
+                    if(Time.time-blockTime<0.55f)return;
+                    var dir=p.agentModel.transform.forward;
+                    var origin=p.transform.position+dir*2;
+                    var src=new DamageEventSourceDirectionalAttack(target.NetworkObject,true,origin,-dir,-dir,false,false);
+                    p.SetInvulnerable(false);
+                    var hit=p.TakeDamage(5,0,DamageType.Slash,src,false,false,false,false,false);
+                    log.LogInfo($"Incoming blocking={p.IsBlocking} damage={hit?.damageAmount} blocked={hit?.blockedDamageAmount}");
+                    p.SetInvulnerable(true);
+                    guarding=false;
+                    p.OnBlockCanceled(default);
                     blockTime=Time.time;
                     log.LogInfo($"Block {trial} shield={p.HasShield} active={p.IsEffectActive(power)} duration={p.GetEffectDuration(power)}");
                     return;
