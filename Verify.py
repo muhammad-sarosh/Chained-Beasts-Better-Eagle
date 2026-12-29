@@ -22,9 +22,12 @@ for i, name in enumerate(["Sword", "Sword", "Mace", "Mace", "Spear", "Spear", "S
 
 
 if "Arena Eagle 2 " in log:
-    assert log.count("Incoming blocking=True damage=0 blocked=5") == 2
+    assert "Incoming blocking=True damage=0 blocked=5" in log
+    assert re.search(r"Rear guard damage=[1-9]\d* active=False", log)
+    assert re.search(r"shieldless guard damage=[1-9]\d* cost=10[.,]5 active=True", log)
+    assert re.search(r"Incoming blocking=False damage=[1-9]\d* blocked=0 stamina=19[.,]5", log)
     for i in (0, 1):
-        assert f"Block {i} shield=True active=True" in log
+        assert f"Block {i} shield={i==0} active=True" in log
         delayed = re.search(rf"Delayed throw {i} elapsed=([0-9.,]+) active=True", log)
         assert delayed and float(delayed[1].replace(",", ".")) >= 7
         assert f"Charge after trial {i} = False" in log

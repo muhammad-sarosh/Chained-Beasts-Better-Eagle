@@ -1,6 +1,6 @@
-# Better Eagle 0.2.1
+# Better Eagle 0.2.2
 
-Import BetterEagle-0.2.1.zip in Beast Manager for Chained Beasts build 27542405. The host runs the mod. Online play is unverified.
+Import BetterEagle-0.2.2.zip in Beast Manager for Chained Beasts build 27542405. The host runs the mod. Online play is unverified.
 
 ## Controls
 

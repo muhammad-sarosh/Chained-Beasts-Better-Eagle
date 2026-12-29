@@ -138,22 +138,46 @@ static class Skills
         if(Enabled(__instance))Get(__instance).BlockStart=Time.time;
     }
 
-    [HarmonyPatch(typeof(Player),"OnBlock"), HarmonyPrefix]
-    static void Block(Player __instance,int __1,out bool __state)
+    // Without a shield the game leaves IsBlocking false and never calls
+    // OnBlock. Snapshot the button and facing before the hit reaction.
+    [HarmonyPatch]
+    static class Shieldless
     {
-        var p=__instance;
-        __state=Enabled(p) && p.PlayerData.BeastVariantIndex==2 && !p.HasShield &&
-            !Charged(p) && __1>0 && Tune.Shieldless.On && !Secondary;
-    }
-    [HarmonyPatch(typeof(Player),"OnBlock"), HarmonyPostfix]
-    static void Blocked(Player __instance,bool __state)
-    {
-        if(!__state)return;
-        var p=__instance;
-        float amount=p.StaminaMax*Tune.Cost.Factor;
-        if(p.Stamina<amount || (Tune.Perfect.On && Time.time-Get(p).BlockStart>Tune.Window.Value))return;
-        if(amount>0)p.ConsumeStamina(amount,false,0);
-        if(!Charged(p))p.ApplyPowerThrow(4);
+        [HarmonyPatch(typeof(NetworkHealthObject),"TakeDamage"), HarmonyPrefix]
+        static void Guard(NetworkHealthObject __instance,float __0,DamageEventSource __3,out Player __state)
+        {
+            __state=null;
+            if(Secondary || !Tune.Shieldless.On || __0<=0 || __3==null)return;
+            var p=__instance.TryCast<Player>();
+            if(!Enabled(p) || p.PlayerData.BeastVariantIndex!=2 || p.HasShield || !p.BlockDown ||
+               p.IsDead || Charged(p) || !p.agentModel)return;
+            var attack=__3.TryCast<DamageEventSourceDirectionalAttack>();
+            if(attack==null || attack.isUnblockable || !attack.DamageDealer || attack.DamageDealer.IsPlayerTeam)return;
+            var incoming=attack.attackOrigin-p.transform.position;
+            incoming.y=0;
+            if(incoming.sqrMagnitude<.0001f){incoming=-attack.attackDirection;incoming.y=0;}
+            var facing=p.agentModel.transform.forward;
+            facing.y=0;
+            if(incoming.sqrMagnitude<.0001f || Vector3.Angle(facing,incoming)>p.BlockAngle*.5f)return;
+            if(Tune.Perfect.On && Time.time-Get(p).BlockStart>Tune.Window.Value)return;
+            __state=p;
+        }
+
+        [HarmonyPatch(typeof(NetworkHealthObject),"TakeDamage"), HarmonyPostfix]
+        static void Reward(Player __state, DamageEventData __result)
+        {
+            var p=__state;
+            if(!p || p.IsDead || __result==null || __result.killingBlow ||
+               (__result.damageAmount<=0 && __result.blockedDamageAmount<=0) || Charged(p))return;
+            float cost=p.StaminaMax*Tune.Cost.Factor;
+            if(p.Stamina<cost){
+                Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} shieldless guard requires {cost:F1} stamina");
+                return;
+            }
+            if(cost>0)p.ConsumeStamina(cost,false,0);
+            p.ApplyPowerThrow(4);
+            Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} shieldless guard damage={__result.damageAmount} cost={cost:F1} active={Charged(p)}");
+        }
     }
 
     // Only the attacker's direct hit may spend their mark. Splash, traps,

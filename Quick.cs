@@ -174,7 +174,7 @@ public class Quick : BasePlugin {
     static void HoldBlock(Player __instance,ref bool __result){
         if(guarding && __instance==subject)__result=true;
     }
-    static bool removed;
+    static bool rearTested, removed;
     static bool blockChecked; static float blockTime;
     static int trial;
     static Enemy target;
@@ -210,6 +210,16 @@ public class Quick : BasePlugin {
                 if(guarding){
                     if(Time.time-blockTime<0.55f)return;
                     var dir=p.agentModel.transform.forward;
+                    if(trial==1 && !rearTested){
+                        rearTested=true;
+                        var rear=new DamageEventSourceDirectionalAttack(target.NetworkObject,true,p.transform.position-dir*2,dir,dir,false,false);
+                        p.SetInvulnerable(false);
+                        var back=p.TakeDamage(1,0,DamageType.Slash,rear,false,false,false,false,false);
+                        log.LogInfo($"Rear guard damage={back?.damageAmount} active={p.IsEffectActive(power)} stamina={p.Stamina}");
+                        p.SetInvulnerable(true);
+                        blockTime=Time.time;
+                        return;
+                    }
                     var origin=p.transform.position+dir*2;
                     var src=new DamageEventSourceDirectionalAttack(target.NetworkObject,true,origin,-dir,-dir,false,false);
                     p.SetInvulnerable(false);
