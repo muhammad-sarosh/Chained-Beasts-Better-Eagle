@@ -77,7 +77,7 @@ public class Quick : BasePlugin {
         next=Time.realtimeSinceStartup+1;
     }
     if(stage>1||__instance.State!=GameManager.eState.MENU||Wait(2))return;
-    if(stage++==1){if(Preferred()!=null)__instance.HostLocalServer();else __instance.HostSinglePlayer();}
+    if(stage++==1){__instance.HostLocalServer();}
  }
  [HarmonyPatch(typeof(GameServerLobby),"Update"),HarmonyPostfix]
  static void Lobby(GameServerLobby __instance){
@@ -166,10 +166,11 @@ public class Quick : BasePlugin {
             if(step==2 && Time.time<due)return;
             target=null;
             foreach(var e in UnityEngine.Object.FindObjectsOfType<Enemy>())
-                if(e && e.IsSpawned && !e.IsDeadOrDying && !e.IsInvulnerable && !e.IsPlayerTeam && e.health.Value>0 && !e.HasShield){target=e;break;}
+                if(e && e.IsSpawned && !e.IsDeadOrDying && !e.IsInvulnerable && !e.IsPlayerTeam && e.health.Value>0){target=e;if(!e.HasShield)break;}
             if(!target)return;
+            if(target.HasShield)target.UnequipShield();
             forward=p.agentModel.transform.forward;forward.y=0;forward=forward.normalized;
-            target.health.Value=step==0 && variant==0?1:100;
+            target.health.Value=(step==0 && variant==0)||(step==2 && variant==0)?1:100;
             step++;
             due=Time.time+.45f;
         }
@@ -180,16 +181,32 @@ public class Quick : BasePlugin {
             target.agentModel.transform.rotation=Quaternion.LookRotation(forward);
             p.agentModel.transform.rotation=Quaternion.LookRotation(forward);
             p.throwAimDirection.Value=forward;
+            if(step==1 && variant==2 && !guarding){
+                p.UnequipShield();
+                guarding=true;
+                p.OnBlockStart(new InputAction.CallbackContext());
+            }
             if(Time.time<due)return;
             if(step==1){
                 log.LogInfo($"Melee start variant={variant} ready={ready} enemy={target.name} hp={target.health.Value}");
-                p.CurrentWeapon.Attack(forward);
+                if(variant==2){
+                    var src=new DamageEventSourceDirectionalAttack(target.NetworkObject,true,target.transform.position,-forward,-forward,false,false);
+                    p.SetInvulnerable(false);
+                    p.TakeDamage(5,0,DamageType.Slash,src,false,false,false,false,false);
+                    p.SetInvulnerable(true);
+                    guarding=false;
+                    p.OnBlockCanceled(new InputAction.CallbackContext());
+                }else p.CurrentWeapon.Attack(forward);
                 step=5;due=Time.time+.7f;return;
             }
             log.LogInfo($"Delayed physical throw ready={ready} direction={p.CalculateThrowDirection(p.CurrentWeapon,NetworkAgent.eAttackMode.ThrowWeapon)}");
             if(!ready || p.CurrentWeapon?.pickupData?.pickupType!=PickupType.Sword){log.LogError("Lost charge or weapon before delayed throw");stage=14;return;}
             p.ExecuteThrow(p.CurrentWeapon,NetworkAgent.eAttackMode.ThrowWeapon);
             step=4;due=Time.time+3;return;
+        }
+        if(step==5 && target && !target.IsDead && Time.time<due){
+            target.agentModel.transform.rotation=Quaternion.LookRotation(forward);
+            target.TeleportBody(p.transform.position+forward*1.25f,Quaternion.LookRotation(forward));
         }
         if(step==5 && Time.time>=due){
             log.LogInfo($"After melee duration={p.GetEffectDuration(NetworkAttackEffects.eType.PowerThrow)} ready={ready} targetHealth={(target?target.health.Value:-1)}");
