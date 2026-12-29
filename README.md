@@ -1,0 +1,22 @@
+# Better Eagle 0.2.0
+
+Import BetterEagle-0.2.0.zip in Beast Manager for Chained Beasts build 27542405. The host runs the mod. Online play is unverified.
+
+## Controls
+
+Select an Eagle variant in Change Beast. The host uses F5 through F8 to choose Better Eagle for players 1 through 4. The lobby selection is an overlay. The save still records the stock Eagle variant. Set ReplaceExistingEagle in the Beast Manager config to enable every Eagle after a restart.
+
+Press F9 in the lobby or arena to open tuning. Pause first to adjust values without attacking. A slider or toggle changes the live setting immediately. An effect already in progress keeps its assigned duration. Save writes BepInEx/config/chainedbeasts.bettereagle.cfg. Revert all restores the last saved values. Reset this tab loads defaults into the preview.
+
+- Flight adjusts hold time, speed, minimum and maximum travel times, arc and spin.
+- Impact adjusts extraction, return contacts, obstacles and the optional outgoing bonus. Set damage to zero to disable it. Direct hits on teammates during return are excluded. Explosions still follow game rules.
+- Charge controls persistence, timed duration and the ready indicator. Only one charge is stored.
+- Lethal refunds direct empowered kills. Boss progress uses melee damage by default. Enable hit counting to compare.
+- Silent marks a target for its owner. The next damaging melee hit or direct throw consumes the bonus. A new empowered hit can mark again. The gold label identifies the owner on the host screen.
+- Patient can earn a charge from a shieldless block by spending extra stamina. Perfect timing is optional.
+
+## Local testing
+
+Build.ps1 compiles the plugin and validates the package through the sibling Beast Manager engine. Test.ps1 targets the isolated Smoke copy on monitor 2. It restarts that copy and loads Patient Eagle with sword and shield, then pauses. Quick.dll requires quick-test.flag, blocks the Steam WriteFile method during testing and is excluded from the package. Unity may still access normal local data.
+
+Test.ps1 -Batch -Variant 0 runs Lethal. Use 1 for Silent or 2 for Patient. The batch supplies charges and forces controlled impacts against live enemies, bypassing dodge and blocking for these contacts. It changes the hold time in memory on the second throw. After Batch complete, run python -B Verify.py. Run Test.ps1 again for normal manual testing.
