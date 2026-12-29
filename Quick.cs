@@ -27,6 +27,13 @@ public class Quick : BasePlugin {
  }
  [HarmonyPatch(typeof(GameManager),"Update"),HarmonyPostfix]
  static void Menu(GameManager __instance){
+    if(stage==12 && Time.realtimeSinceStartup>=next){
+        var session=NetworkSession.Instance;
+        log.LogInfo($"Pause check paused={session.IsPaused} scale={Time.timeScale}");
+        if(session.IsPaused && Time.timeScale==0) stage=13;
+        else if(!session.IsPaused) stage=11;
+        next=Time.realtimeSinceStartup+1;
+    }
     if(stage>1||__instance.State!=GameManager.eState.MENU||Wait(2))return;
     if(stage++==1){log.LogInfo("Local host");__instance.HostSinglePlayer();}
  }
@@ -73,7 +80,13 @@ public class Quick : BasePlugin {
     var p=UnityEngine.Object.FindObjectOfType<Player>();
     if(!p||p.PlayerData==null)return;
     log.LogInfo($"Arena {p.PlayerData.BeastType} {p.PlayerData.BeastVariantIndex} {p.CurrentWeapon?.WeaponClass} shield={p.HasShield}");
-    if(stage==11){stage=12;return;}
+    if(stage==11){
+        var session=NetworkSession.Instance;
+        if(!session.CanPause() || !p.HasShield || p.CurrentWeapon?.WeaponClass!=WeaponClass.Swords)return;
+        stage=12;
+        session.PauseRpc(session.LocalClients[0],true);
+        return;
+    }
     if(stage==10){
         stage=11;
         if(!p.HasShield) p.ReceivePickupRpc(PickupType.Shield,10,0,0,p.transform.position,0,-1,false);
