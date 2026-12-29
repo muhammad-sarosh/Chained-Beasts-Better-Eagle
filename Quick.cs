@@ -200,6 +200,7 @@ public class Quick : BasePlugin {
             if(variant==2 && trial<2){
                 var power=NetworkAttackEffects.eType.PowerThrow;
                 if(!blockChecked){
+                    if(trial==1 && p.HasShield)p.UnequipShield();
                     blockChecked=true;
                     guarding=true;
                     p.OnBlockStart(new InputAction.CallbackContext());
@@ -212,8 +213,9 @@ public class Quick : BasePlugin {
                     var origin=p.transform.position+dir*2;
                     var src=new DamageEventSourceDirectionalAttack(target.NetworkObject,true,origin,-dir,-dir,false,false);
                     p.SetInvulnerable(false);
+                    log.LogInfo($"Pre-hit shield={p.HasShield} blocking={p.IsBlocking} down={p.BlockDown} stamina={p.Stamina} angle={p.BlockAngle}");
                     var hit=p.TakeDamage(5,0,DamageType.Slash,src,false,false,false,false,false);
-                    log.LogInfo($"Incoming blocking={p.IsBlocking} damage={hit?.damageAmount} blocked={hit?.blockedDamageAmount}");
+                    log.LogInfo($"Incoming blocking={p.IsBlocking} damage={hit?.damageAmount} blocked={hit?.blockedDamageAmount} stamina={p.Stamina}");
                     p.SetInvulnerable(true);
                     guarding=false;
                     p.OnBlockCanceled(new InputAction.CallbackContext());
