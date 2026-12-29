@@ -69,7 +69,10 @@ static class Skills
             if(!s.Stored && Time.time>=s.IgnoreUntil)
             {
                 s.Stored=true;
-                Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} charge stored");
+                float remaining=p.GetEffectDuration(Effect.PowerThrow);
+                Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} charge stored remaining={remaining}");
+                // Some native beast triggers start the timer without calling ApplyPowerThrow.
+                if(remaining<3600f)p.ApplyPowerThrow(86400f);
             }
             return;
         }
@@ -223,7 +226,7 @@ static class Skills
             var p=s.Player;
             if(!p || !p.IsSpawned || p.IsDead || !Enabled(p))continue;
             int slot=p.PlayerIndex;
-            if(Tune.Show.On && Charged(p))
+            if(Tune.Show.On && (Charged(p) || (Tune.Persist.On && s.Stored)))
                 GUI.Box(new Rect(16,88+slot*31,162,27),$"P{slot+1}   THROW READY");
             if(!Tune.Marker.On || !Marked(s) || !Camera.main)continue;
             var pt=Camera.main.WorldToScreenPoint(s.Mark.transform.position+Vector3.up*2.35f);

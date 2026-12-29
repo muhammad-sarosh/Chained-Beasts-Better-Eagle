@@ -175,7 +175,7 @@ public class Quick : BasePlugin {
         }
         if(step==1 || step==3){
             if(!target || target.IsDead){step--;return;}
-            var distance=step==1?1.45f:3.6f;
+            var distance=step==1?1.25f:3.1f;
             target.TeleportBody(p.transform.position+forward*distance,Quaternion.LookRotation(forward));
             target.agentModel.transform.rotation=Quaternion.LookRotation(forward);
             p.agentModel.transform.rotation=Quaternion.LookRotation(forward);
@@ -187,11 +187,12 @@ public class Quick : BasePlugin {
                 step=5;due=Time.time+.7f;return;
             }
             log.LogInfo($"Delayed physical throw ready={ready} direction={p.CalculateThrowDirection(p.CurrentWeapon,NetworkAgent.eAttackMode.ThrowWeapon)}");
+            if(!ready || p.CurrentWeapon?.pickupData?.pickupType!=PickupType.Sword){log.LogError("Lost charge or weapon before delayed throw");stage=14;return;}
             p.ExecuteThrow(p.CurrentWeapon,NetworkAgent.eAttackMode.ThrowWeapon);
             step=4;due=Time.time+3;return;
         }
         if(step==5 && Time.time>=due){
-            log.LogInfo($"After melee ready={ready} targetHealth={(target?target.health.Value:-1)}");
+            log.LogInfo($"After melee duration={p.GetEffectDuration(NetworkAttackEffects.eType.PowerThrow)} ready={ready} targetHealth={(target?target.health.Value:-1)}");
             if(!ready){step=0;return;}
             step=2;due=Time.time+7;return;
         }
