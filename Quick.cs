@@ -9,7 +9,7 @@ using System;
 [BepInDependency("chainedbeasts.bettereagle")]
 [HarmonyPatch]
 public class Quick : BasePlugin {
- static int stage;
+ static int stage, variant=2;
  static float next;
  static BepInEx.Logging.ManualLogSource log;
  public override void Load(){
@@ -43,10 +43,16 @@ public class Quick : BasePlugin {
     log.LogInfo($"Lobby {stage} {st} {g.uiState.beastIndex[i]}");
     if(stage==2){g.HandleNavigationCharacterSelectRpc(c);stage++;return;}
     if(stage==3&&st==GameServerLobby.eState.CHARACTER_NAVIGATE){
-        g.HandleCharacterVariantFocusedRpc(c,(int)BeastType.Eagle,0);
-        g.HandleCharacterVariantSelectedRpc(c,(int)BeastType.Eagle,0);stage++;return;
+        for(int v=0;v<3;v++){
+            string term=StringManager.GetBeastSkillName(BeastType.Eagle,v);
+            string name=I2.Loc.LocalizationManager.GetTranslation(term,true,0,true,false,null,null,true);
+            log.LogInfo($"Eagle {v}: {name} ({term})");
+            if(name?.Contains("Patient",StringComparison.OrdinalIgnoreCase)==true)variant=v;
+        }
+        g.HandleCharacterVariantFocusedRpc(c,(int)BeastType.Eagle,variant);
+        g.HandleCharacterVariantSelectedRpc(c,(int)BeastType.Eagle,variant);stage++;return;
     }
-    if(stage>=4&&g.uiState.beastIndex[i]==(int)BeastType.Eagle){
+    if(stage>=4&&g.uiState.beastIndex[i]==(int)BeastType.Eagle && g.uiState.beastVariantIndex[i]==variant){
         ((bool[])AccessTools.Field(typeof(BetterEagle.Plugin),"Chosen").GetValue(null))[0]=true;
         if(st==GameServerLobby.eState.READY){stage=6;next+=3;return;}
         g.HandleNavigationCharacterConfirmRpc(c);stage=5;
@@ -63,11 +69,16 @@ public class Quick : BasePlugin {
  }
  [HarmonyPatch(typeof(GameLevel),"Update"),HarmonyPostfix]
  static void Level(GameLevel __instance){
-    if(stage>=11||!__instance.IsReady||Wait(1))return;
+    if(stage>=12||!__instance.IsReady||Wait(1))return;
     var p=UnityEngine.Object.FindObjectOfType<Player>();
     if(!p||p.PlayerData==null)return;
-    log.LogInfo($"Arena {p.PlayerData.BeastType} {p.PlayerData.BeastVariantIndex} {p.CurrentWeapon?.WeaponClass}");
-    if(stage==10){stage=11;return;}
+    log.LogInfo($"Arena {p.PlayerData.BeastType} {p.PlayerData.BeastVariantIndex} {p.CurrentWeapon?.WeaponClass} shield={p.HasShield}");
+    if(stage==11){stage=12;return;}
+    if(stage==10){
+        stage=11;
+        if(!p.HasShield) p.ReceivePickupRpc(PickupType.Shield,10,0,0,p.transform.position,0,-1,false);
+        return;
+    }
     stage=10;
     if(p.PlayerData.BeastType==BeastType.Eagle && (!p.CurrentWeapon || p.CurrentWeapon.WeaponClass==WeaponClass.Unarmed))
         p.ReceivePickupRpc(PickupType.Sword,int.MaxValue-1,0,0,p.transform.position,0,-1,false);
