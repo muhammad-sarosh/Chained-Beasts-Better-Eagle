@@ -210,7 +210,7 @@ static class Recall
         current.Recalled=true;
         flights.Add(f);
         Skills.Impact(owner,f.Target,__result);
-        Plugin.Logger.LogInfo($"Recall {data.pickupType} kill={__result.killingBlow} durability={data.durability} meshes={visual.transform.childCount}");
+        Plugin.Logger.LogInfo($"Recall {data.pickupType} kill={__result.killingBlow} durability={data.durability} meshes={visual.transform.childCount} hold={Tune.Delay.Value}");
     }
 
     // Damage uses a swept capsule so a fast return cannot skip thin objects.
@@ -225,7 +225,7 @@ static class Recall
         try
         {
             var result=target.TakeDamage(amount,scenery?amount:0,f.Kind,src,false,false,false,false,false);
-            Plugin.Logger.LogDebug($"Return contact {target.name} for {result?.damageAmount}");
+            Plugin.Logger.LogInfo($"Return contact {target.name} for {result?.damageAmount}");
         }
         finally{Skills.Secondary=old;}
     }

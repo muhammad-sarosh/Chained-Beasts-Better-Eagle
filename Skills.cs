@@ -64,6 +64,7 @@ static class Skills
             case 1:
                 if(Tune.Mark.On && !damage.killingBlow)
                 {
+                    Plugin.Logger.LogInfo("Silent mark applied");
                     s.Mark=target;
                     s.Until=Time.time+Tune.Life.Value;
                 }
@@ -110,7 +111,10 @@ static class Skills
         __state=p;
         if(thrown)__0*=1+Tune.Base.Factor;
         var s=Get(p);
-        if(Marked(s) && s.Mark==__instance && (!thrown||Tune.ThrowConsumes.On))__0*=1+Tune.Bonus.Factor;
+        if(Marked(s) && s.Mark==__instance && (!thrown||Tune.ThrowConsumes.On)){
+            Plugin.Logger.LogInfo($"Mark bonus {Tune.Bonus.Value}% on throw={thrown}");
+            __0*=1+Tune.Bonus.Factor;
+        }
     }
 
     [HarmonyPatch(typeof(NetworkHealthObject),"TakeDamage"), HarmonyPostfix]

@@ -56,6 +56,8 @@ public class Quick : BasePlugin {
             log.LogInfo($"Eagle {v}: {name} ({term})");
             if(name?.Contains("Patient",StringComparison.OrdinalIgnoreCase)==true)variant=v;
         }
+        var flag=System.IO.Path.Combine(Paths.GameRootPath,"batch.flag");
+        if(System.IO.File.Exists(flag))variant=int.Parse(System.IO.File.ReadAllText(flag));
         g.HandleCharacterVariantFocusedRpc(c,(int)BeastType.Eagle,variant);
         g.HandleCharacterVariantSelectedRpc(c,(int)BeastType.Eagle,variant);stage++;return;
     }
@@ -114,6 +116,7 @@ public class Quick : BasePlugin {
         if(trial==7)proj.LandedOnGround(proj.transform.position,true);
         else if(target && !target.IsDead){proj.transform.position=target.transform.position+Vector3.up;proj.HandleTriggerWithAgent(target);}
     }
+    static Type panel=typeof(BetterEagle.Plugin).Assembly.GetType("BetterEagle.Tune");
     static int trial;
     static Enemy target;
     static float started;
@@ -137,7 +140,18 @@ public class Quick : BasePlugin {
             }
             target.health.Value=(trial%2==1 && trial<6)?1:200;
             hp=target.health.Value;
+            if(trial==6 && p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow))
+                p.AttackEffects.CancelTimedEffect(NetworkAttackEffects.eType.PowerThrow);
             if(trial!=6)p.ApplyPowerThrow(2f);
+            if(trial==0){
+                AccessTools.Field(panel,"page").SetValue(null,1);
+                AccessTools.Field(panel,"open").SetValue(null,true);
+            }
+            if(trial==1){
+                AccessTools.Field(panel,"open").SetValue(null,false);
+                var duration=AccessTools.Field(panel,"Delay").GetValue(null);
+                AccessTools.Method(duration.GetType(),"Set").Invoke(duration,new object[]{0.2f});
+            }
             var delta=target.transform.position-p.transform.position;
             delta.y=0;
             p.throwAimDirection.Value=delta.normalized;
@@ -154,6 +168,8 @@ public class Quick : BasePlugin {
             if(d!=null && d.pickupType==type && d.durability>=123445 && d.durability<=123456){drops++;log.LogInfo($"Drop id={items[j].NetworkObjectId} durability={d.durability} pos={items[j].transform.position}");}
         }
         log.LogInfo($"RESULT {trial} {type} held={w?.pickupData?.pickupType} durability={w?.pickupData?.durability} contact={contact} hp={(target?target.health.Value:-1)} drops={drops}");
+        if(trial==0)ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(Paths.GameRootPath,"impact-panel.png"));
+        log.LogInfo($"Charge after trial {trial} = {p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow)}");
         trial++;launched=false;next=Time.realtimeSinceStartup+0.6f;
     }
 }
