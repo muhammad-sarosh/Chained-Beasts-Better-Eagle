@@ -23,7 +23,7 @@ public sealed class Plugin : BasePlugin
         Replace = Config.Bind("Roster", "ReplaceExistingEagle", false,
             "Enable recall on every Eagle and hide the separate lobby choice. Restart after changing.").Value;
         new Harmony("chainedbeasts.bettereagle").PatchAll(typeof(Plugin).Assembly);
-        if (!Replace) AddComponent<Roster>();
+
         Log.LogInfo("Recall ready. Replace existing Eagle = " + Replace);
     }
 
@@ -31,6 +31,13 @@ public sealed class Plugin : BasePlugin
     static void Open(GameServerLobby __instance)
     {
         Lobby = __instance;
+        if (!Replace && __instance.IsServer)
+        {
+            if (!Il2CppInterop.Runtime.Injection.ClassInjector.IsTypeRegisteredInIl2Cpp<Roster>())
+                Il2CppInterop.Runtime.Injection.ClassInjector.RegisterTypeInIl2Cpp<Roster>();
+            if (!__instance.gameObject.GetComponent<Roster>())
+                __instance.gameObject.AddComponent<Roster>();
+        }
         Array.Clear(Chosen, 0, Chosen.Length);
         Recall.Clear();
     }
@@ -219,3 +226,4 @@ static class Recall
         }
     }
 }
+
