@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.1.2")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.1.3")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -91,7 +91,8 @@ static class Recall
         public readonly HashSet<(ulong, IntPtr)> Existing = new();
         public readonly HashSet<int> OldEmbeds = new();
         public Vector3 Contact, LastPosition;
-        public bool RestoreEmbed;
+        public bool RestoreEmbed, Reserved;
+        public PickupData Data;
         public readonly HashSet<IntPtr> Seen = new();
         public bool CheckedHand;
         public bool Requested;
@@ -160,13 +161,16 @@ static class Recall
         s.Target = __result.hitObject.TryCast<NetworkAgent>();
         // Keep a qualifying weapon recoverable on nonlethal impacts. Restore
         // the pooled projectile before the next throw.
-        if (impactDepth > 0 && __instance.canEmbed && __instance.convertToPickupOnImpact &&
+        if (impactDepth > 0 && __instance.convertToPickupOnImpact &&
             !__instance.neverAPickup && !__result.killingBlow)
         {
-            s.RestoreEmbed = true;
+            s.Data = __instance.ToPickup();
+            s.Reserved = s.Data != null && s.Data.pickupType == s.Type;
+            if (s.Reserved) __instance.convertToPickupOnImpact = false;
+            s.RestoreEmbed = __instance.canEmbed;
             __instance.canEmbed = false;
         }
-        Plugin.Logger.LogInfo($"Impact kill={__result.killingBlow} suppressedEmbed={s.RestoreEmbed} model={s.Model} origin={s.Origin} durability={__instance.durability} pickup={__instance.convertToPickupOnImpact} embed={__instance.canEmbed}");
+        Plugin.Logger.LogInfo($"Impact reserved={s.Reserved} kill={__result.killingBlow} suppressedEmbed={s.RestoreEmbed} model={s.Model} origin={s.Origin} durability={__instance.durability} pickup={__instance.convertToPickupOnImpact} embed={__instance.canEmbed}");
         Plugin.Logger.LogInfo($"Empowered hit P{s.Owner.PlayerIndex+1}: {s.Type}");
     }
 
@@ -194,6 +198,7 @@ static class Recall
             var s = Find(__instance);
             if (s == null) return;
             s.LastPosition = __instance.transform.position;
+            if (s.Reserved) __instance.convertToPickupOnImpact = true;
             if (s.RestoreEmbed)
             {
                 __instance.canEmbed = true;
@@ -312,6 +317,23 @@ static class Recall
         {
             s.CheckedHand = true;
             Plugin.Logger.LogInfo($"Recall due {s.Type}: hand={p.CurrentWeapon?.WeaponClass} empty={Empty(p)} pickup={(bool)s.Item} embed={s.Embed != null}");
+        }
+        if (s.Reserved && !s.Item && s.Embed == null)
+        {
+            var d = s.Data;
+            s.Requested = true;
+            s.CheckAt = Time.time + 0.5f;
+            if (!Empty(p))
+            {
+                PickupManager.Instance.SpawnPickup(p.transform.position, Quaternion.identity, s.Type,
+                    d.durability, d.specialDurability, default, d.modelIndex, Vector3.zero, Vector3.zero,
+                    d.originNetworkObjectID, d.onFire, d.hallucinationIndex);
+                return true;
+            }
+            p.ReceivePickupRpc(s.Type, d.durability, d.specialDurability, d.modelIndex,
+                p.transform.position, d.originNetworkObjectID, d.hallucinationIndex, d.onFire);
+            Plugin.Logger.LogInfo($"Returned reserved {s.Type}");
+            return false;
         }
         if (!Empty(p)) return true;
         if (!s.Item && s.Target && s.Embed != null && !s.Embed.isShattered &&

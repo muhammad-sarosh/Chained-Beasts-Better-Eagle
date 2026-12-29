@@ -3,7 +3,7 @@
   "gameBuild": 27542405,
   "id": "chainedbeasts.bettereagle",
   "name": "Better Eagle",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "scope": "host",
   "description": "Host selects Better Eagle per slot. Empowered hits recall recoverable weapons after one second. All three Eagle variants supported.",
   "configs": [
