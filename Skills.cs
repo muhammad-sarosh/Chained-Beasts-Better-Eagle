@@ -146,8 +146,12 @@ static class Skills
             var pt=Camera.main.WorldToScreenPoint(s.Mark.transform.position+Vector3.up*2.35f);
             if(pt.z<0)continue;
             var old=GUI.color;
-            GUI.color=new Color(1,.81f,.35f);
-            GUI.Box(new Rect(pt.x-55,Screen.height-pt.y-slot*23,110,24),$"P{slot+1}  MARK  {Mathf.CeilToInt(s.Until-Time.time)}s");
+            var rect=new Rect(pt.x-56,Screen.height-pt.y-slot*25-38,112,23);
+            GUI.color=new Color(.06f,.04f,.09f,.96f);
+            GUI.DrawTexture(rect,Texture2D.whiteTexture);
+            GUI.color=new Color(1,.85f,.43f);
+            rect.x+=8;
+            GUI.Label(rect,$"P{slot+1}   MARK   {Mathf.CeilToInt(s.Until-Time.time)}s");
             GUI.color=old;
         }
     }
