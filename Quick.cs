@@ -10,7 +10,7 @@ using System;
 [HarmonyPatch]
 public class Quick : BasePlugin {
  static int stage;
- static float next;
+ static float next, snapshot;
  static BepInEx.Logging.ManualLogSource log;
  public override void Load(){
     if (!System.IO.File.Exists(System.IO.Path.Combine(Paths.GameRootPath,"quick-test.flag"))) return;
@@ -27,12 +27,18 @@ public class Quick : BasePlugin {
  }
  [HarmonyPatch(typeof(GameManager),"Update"),HarmonyPostfix]
  static void Menu(GameManager __instance){
+    if(stage>=5 && Time.realtimeSinceStartup>snapshot){
+        snapshot=Time.realtimeSinceStartup+5;
+        log.LogInfo($"State {__instance.State} stage={stage} scale={Time.timeScale}");
+        ScreenCapture.CaptureScreenshot("check.png");
+    }
     if(stage>1||__instance.State!=GameManager.eState.MENU||Wait(2))return;
     if(stage++==1){log.LogInfo("Local host");__instance.HostLocalServer();}
  }
  [HarmonyPatch(typeof(GameServerLobby),"Update"),HarmonyPostfix]
  static void Lobby(GameServerLobby __instance){
     var g=__instance;
+    if(stage==6 && g.uiState!=null && !Wait(4)){log.LogInfo($"Ready={g.uiState.allReady} starting={g.uiState.gameStarting}");if(!g.uiState.gameStarting && g.uiState.allReady){stage=7;g.HandleGameStart();}return;}
     if(stage<2||stage>=6||!NetworkSession.InstanceExists||g.uiState==null||Wait(0.65f))return;
     var locals=NetworkSession.Instance.LocalClients;
     if(locals.Cast<Il2CppSystem.Collections.Generic.ICollection<ClientIdentifier>>().Count==0){ NetworkManagerEx.Instance.Transport.AddLocalClient(Keyboard.current);next+=2;return;}
@@ -47,7 +53,7 @@ public class Quick : BasePlugin {
     }
     if(stage>=4&&g.uiState.beastIndex[i]==(int)BeastType.Eagle){
         ((bool[])AccessTools.Field(typeof(BetterEagle.Plugin),"Chosen").GetValue(null))[0]=true;
-        if(st==GameServerLobby.eState.READY){stage=6;return;}
+        if(st==GameServerLobby.eState.READY){stage=6;next+=6;return;}
         g.HandleNavigationCharacterConfirmRpc(c);stage=5;
     }
  }
