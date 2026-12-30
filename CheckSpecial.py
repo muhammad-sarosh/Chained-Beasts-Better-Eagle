@@ -6,7 +6,14 @@ from pathlib import Path
 path = Path(sys.argv[1] if len(sys.argv)>1 else "Smoke/BepInEx/LogOutput.log")
 log = path.read_text(encoding="utf-8-sig", errors="replace")
 assert "[Error" not in log, "The hidden test reported an error"
-if "Archery complete" in log:
+if "Credit complete" in log:
+    assert "Credit complete 2" in log
+    for i in (0,1):
+        start=log.split(f"Credit start {i} ",1)[1]
+        segment,end=start.split(f"Credit result {i} ready=True",1)
+        assert "ready=False" in segment and segment.count("Lethal credit P1")==1, segment
+    print("PASS credited burn and return contact")
+elif "Archery complete" in log:
     assert "Archery complete 6" in log and "restoring unspent charge" not in log
     for i in (0,1):
         baseline,charged=[log.split(f"Shot {j} ",1)[1].splitlines()[0] for j in (i,i+2)]
@@ -41,7 +48,7 @@ elif "Special complete" in log:
     for i in (3,4,5):
         run=log.split(f"Release {i} grapple=True ready={i==3}",1)[1].split(f"Result {i} powered=True",1)
         assert len(run)==2, i
-        assert ("Lethal kill charge empowered=False" in run[0]) == (i!=3), i
+        assert run[0].count("Lethal kill charge empowered=False")+run[0].count("Lethal credit P1")==int(i!=3), i
         assert f"BodyDamage {i}" in run[0], i
         if i!=3:
             assert any(f"BodyDamage {i}" in line and "dealer=Player" in line and

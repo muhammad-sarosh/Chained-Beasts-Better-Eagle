@@ -200,7 +200,7 @@ static class Skills
     static void BeginBody(NetworkAgent __instance)
     {
         var p=__instance.TryCast<Player>();
-        if(!Lethal(p) || !p.grappledAgent)return;
+        if(Tune.GameCredit.On || !Lethal(p) || !p.grappledAgent)return;
         var body=p.grappledAgent.TryCast<Enemy>();
         // Track attribution only. The game owns the entire grapple throw.
         if(body && !body.IsPlayerTeam)Get(p).Thrown=body;
@@ -220,7 +220,7 @@ static class Skills
     {
         static void Prefix(NetworkHealthObject __instance,float __0,DamageEventSource __3,out State __state){
             __state=null;
-            if(Secondary || __3==null || __3.isMelee || !__3.DamageDealer || __0<=0)return;
+            if(Tune.GameCredit.On || Secondary || __3==null || __3.isMelee || !__3.DamageDealer || __0<=0)return;
             var p=__3.DamageDealer.TryCast<Player>();
             if(!Enabled(p) || Recall.Direct(p,__instance))return;
             var s=Get(p);
@@ -238,8 +238,47 @@ static class Skills
 
     static bool Lethal(Player p)=>Enabled(p) && p.PlayerData.BeastVariantIndex==0;
     static (IntPtr,ulong) Key(Enemy enemy)=>(enemy.Pointer,enemy.NetworkObjectId);
+    // Some impacts are delivered more than once, and an execution has two phases.
+    // Record credit even when already charged, so no later event can bank a second charge.
+    static void Credit(Player p,Enemy enemy,DamageEventData hit,string source)
+    {
+        if(!Lethal(p) || !enemy || enemy.IsPlayerTeam || hit==null ||
+           (!hit.startsExecution && !hit.killingBlow) || p.IsDead || !p.IsSpawned)return;
+        var s=Get(p);
+        if(!s.Credited.Add(Key(enemy)))return;
+        if(!Charged(p) && !s.Stored){
+            bool previous=Secondary;
+            try{Secondary=false;p.ApplyPowerThrow(4);}
+            finally{Secondary=previous;}
+        }
+        Plugin.Logger.LogInfo($"Lethal credit P{p.PlayerIndex+1} source={source} execution={hit.startsExecution} enemy={enemy.name}");
+    }
+
+    [HarmonyPatch(typeof(Player),"OnBattleEventActor"),HarmonyPostfix]
+    static void BattleCredit(Player __instance,BattleEventData __0)
+    {
+        if(!Tune.GameCredit.On || !Lethal(__instance) || __0==null || __0.actor!=__instance)return;
+        var hits=__0.damageEvents;
+        if(hits==null)return;
+        for(int i=0;i<hits.Count;i++){
+            var hit=hits[i];
+            if(hit!=null && (hit.killingBlow || hit.startsExecution) && hit.hitObject)
+                Credit(__instance,hit.hitObject.TryCast<Enemy>(),hit,__0.eventType.ToString());
+        }
+    }
+
+    // Mod-created extraction and return damage need not produce a native battle event.
+    internal static void RecallCredit(Player p,NetworkHealthObject target,DamageEventData hit)
+    {
+        if(Tune.GameCredit.On && target)Credit(p,target.TryCast<Enemy>(),hit,"Recall");
+    }
+
     internal static void ThrowResult(Player p,Enemy enemy,bool powered,DamageEventData hit)
     {
+        if(Tune.GameCredit.On){
+            if(hit.startsExecution)Credit(p,enemy,hit,"Throw execution");
+            return;
+        }
         if(!Lethal(p) || !enemy || enemy.IsPlayerTeam ||
             !(powered?Tune.Refund.On:Tune.NormalKill.On))return;
         // Readiness flags can be set on a living miniboss before a lethal hit.
@@ -350,11 +389,14 @@ static class Skills
     }
 
     [HarmonyPatch(typeof(NetworkHealthObject),"TakeDamage"), HarmonyPostfix]
-    static void After(NetworkHealthObject __instance,DamageEventData __result,Player __state)
+    static void After(NetworkHealthObject __instance,DamageEventSource __3,DamageEventData __result,Player __state)
     {
+        if(Tune.GameCredit.On && !Secondary && __result!=null && __result.startsExecution &&
+           __3!=null && __3.DamageDealer)
+            Credit(__3.DamageDealer.TryCast<Player>(),__instance.TryCast<Enemy>(),__result,"Execution entry");
         var p=__state;
         if(!p || __result==null)return;
-        if(__result.startsExecution && Lethal(p)){
+        if(!Tune.GameCredit.On && __result.startsExecution && Lethal(p)){
             var victim=__instance.TryCast<Enemy>();
             if(victim && !victim.IsPlayerTeam && Get(p).Credited.Add(Key(victim)))p.ApplyPowerThrow(4);
         }

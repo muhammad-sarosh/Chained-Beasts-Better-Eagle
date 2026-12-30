@@ -36,7 +36,7 @@ internal static class Tune
         Arc=new(0,"Arc height",.6f,0,3,.1f," m"),
         Spin=new(0,"Rotations",1,0,4,.25f,""),
         Embed=new(1,"Stick on piercing hits",1),
-        Pull=new(1,"Extraction damage",10,0,50,1,"%"),
+        Pull=new(1,"Extraction damage",5,0,50,1,"%"),
         Return=new(1,"Return damage",20,0,100,1,"%"),
         Radius=new(1,"Contact radius",.32f,.05f,1,.01f," m"),
         Cap=new(1,"Enemy limit (0 = all)",0,0,15,1,""),
@@ -47,6 +47,7 @@ internal static class Tune
         Persist=new(2,"Keep until used",1),
         Seconds=new(2,"Timed duration",4,.5f,30,.5f," s"),
         Show=new(2,"Show ready indicator",1),
+        GameCredit=new(3,"Use game kill credit",1),
         Refund=new(3,"Direct kill refund",1),
         NormalKill=new(3,"Normal throw kill charge",1),
         Percent=new(3,"Scale by max HP",0),
@@ -166,6 +167,7 @@ internal static class Tune
     }
     static bool Visible(Setting s){
         if(s.Page!=page)return false;
+        if(s==NormalKill || s==Refund)return !GameCredit.On;
         if(s==PerWeapon)return ByHits.On;
         if(s==Hits)return ByHits.On && !PerWeapon.On;
         if(s==Percent)return !ByHits.On;

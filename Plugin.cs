@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.12")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.13")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -274,6 +274,7 @@ static class Recall
         try
         {
             var result=target.TakeDamage(amount,scenery?amount:0,f.Kind,src,false,false,false,false,false);
+            if(!scenery)Skills.RecallCredit(f.Owner,target,result);
             Plugin.Logger.LogInfo($"Return contact {target.name} for {result?.damageAmount}");
         }
         finally{Skills.Secondary=old;}

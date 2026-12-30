@@ -57,11 +57,11 @@ if "Arena Eagle 2 " in log:
 
 prop="Barrel" if "Arena Eagle 2 " in log else "Wheel"
 ordinary,impact=log.split("CASE 10 Sword",1)[1].split(f"CASE 11 {prop}",1)
-assert "Launch 10 powered=False" in ordinary and "Lethal kill charge empowered=False" in ordinary
+assert "Launch 10 powered=False" in ordinary and ("Lethal kill charge empowered=False" in ordinary or "Lethal credit P1" in ordinary)
 assert "Recall Sword" not in ordinary and "Charge after trial 10 = True" in ordinary
 assert "Lethal JavBoss progress=20/20" in ordinary and "Mini earned=True" in ordinary
 assert "Launch 11 powered=True" in impact and "kill=True" in impact
 assert all(f"{action} {prop}" not in impact for action in ("Recall","Catch","Ground return"))
-assert "Charge after trial 11 = True" in impact and impact.count("Lethal kill charge empowered=True")==1
+assert "Charge after trial 11 = True" in impact and impact.count("Lethal kill charge empowered=True")+impact.count("Lethal credit P1")==1
 assert re.search(r"FX EagleEye .*particles=[1-9]\d* paused=True",impact)
 print("PASS normal kill, miniboss and persistent charge from",prop,"without recall")

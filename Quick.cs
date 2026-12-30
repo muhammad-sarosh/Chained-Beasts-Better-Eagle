@@ -218,6 +218,7 @@ public class Quick : BasePlugin {
         var flag=System.IO.Path.Combine(Paths.GameRootPath,"batch.flag");
         if(System.IO.File.Exists(flag))variant=int.Parse(System.IO.File.ReadAllText(flag));
         if(crossbow)variant=0;
+        if(variant==28){creditTest=true;probe=true;variant=0;}
         if(variant==27){archery=true;probe=true;variant=0;}
         if(variant==26){special=true;probe=true;variant=0;trial=3;log.LogInfo("Grapple tests only");}
         if(variant==25){cadence=true;probe=true;variant=0;}
@@ -256,7 +257,7 @@ public class Quick : BasePlugin {
         return;
     }
     if(stage==17){
-        try{if(archery)Archery(subject);else if(cadence)Cadence(subject);else if(special)Special(subject);else if(measure)Measure(subject);else Probe(subject);}catch(Exception ex){stage=14;log.LogError(ex);}
+        try{if(creditTest)CreditTest(subject);else if(archery)Archery(subject);else if(cadence)Cadence(subject);else if(special)Special(subject);else if(measure)Measure(subject);else Probe(subject);}catch(Exception ex){stage=14;log.LogError(ex);}
         return;
     }
     if(stage==16){
@@ -360,6 +361,15 @@ public class Quick : BasePlugin {
         log.LogInfo($"Swap result {swapCase} held={held?.pickupType}/{held?.durability} ground={type}/{durability-1} copies={count} distance={distance:F2}");
         if(++swapCase==incoming.Length){stage=14;log.LogInfo("Swap complete");return;}
         step=0;due=Time.time+.4f;
+    }
+    [HarmonyPatch(typeof(Player),"OnBattleEventActor"),HarmonyPostfix]
+    static void ObserveKill(Player __instance,BattleEventData __0){
+        if(!Application.isBatchMode || __0?.damageEvents==null)return;
+        for(int i=0;i<__0.damageEvents.Count;i++){
+            var hit=__0.damageEvents[i];
+            if(hit?.hitObject && (hit.killingBlow || hit.startsExecution || hit.missionKillCredit))
+                log.LogInfo($"Battle P{__instance.PlayerIndex+1} actor={__0.actor==__instance} type={__0.eventType} pickup={__0.pickupType} victim={hit.hitObject.name} kill={hit.killingBlow} mission={hit.missionKillCredit} exec={hit.startsExecution} count={__0.KillCount}");
+        }
     }
     static bool executionTest,executed,waitingForExecution;
     [HarmonyPatch(typeof(Player),"CompleteExecution"),HarmonyPostfix]
@@ -513,13 +523,51 @@ public class Quick : BasePlugin {
             while(n<30 && !p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow)){
                 target.health.Value=200;
                 var src=new DamageEventSourceDirectionalAttack(p.NetworkObject,true,p.transform.position,Vector3.forward,Vector3.forward,true,true);
+                src.skipAvoidRoll=true;
                 var result=target.TakeDamage(n%2==0?2:10,0,DamageType.Slash,src,false,false,false,false,false);
-                if(result==null || !result.HitLanded || result.damageAmount<=0)break;
+                if(result==null || !result.HitLanded || result.damageAmount<=0){
+                    log.LogInfo($"Count {type} missed contact. Retrying row {row}");
+                    due=Time.time+.3f;
+                    return;
+                }
                 n++;
             }
             log.LogInfo($"Count {type} major={checkingMajor} landed={n} ready={p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow)}");
         }finally{checkingMini=false;checkingMajor=false;reset.Invoke(null,null);}
         row++;
+    }
+    static bool creditTest;
+    static void CreditTest(Player p){
+        if(Time.time>deadline || trial==2){log.LogInfo($"Credit complete {trial}");stage=14;return;}
+        if(Time.time<due)return;
+        var power=NetworkAttackEffects.eType.PowerThrow;
+        var asm=typeof(BetterEagle.Plugin).Assembly;
+        var skills=asm.GetType("BetterEagle.Skills");
+        var reset=AccessTools.Method(skills,"ClearStageCharges");
+        if(step==0){
+            target=null;
+            foreach(var e in UnityEngine.Object.FindObjectsOfType<Enemy>())
+                if(e && e.IsSpawned && !e.IsDeadOrDying && !e.IsPlayerTeam && !e.IsInvulnerable && !e.IsReadyForExecution){target=e;break;}
+            if(!target)return;
+            reset.Invoke(null,null);
+            if(target.HasShield)target.UnequipShield();
+            target.health.Value=1;
+            log.LogInfo($"Credit start {trial} victim={target.name} ready={p.IsEffectActive(power)}");
+            if(trial==0){
+                target.BurningRPC(6f,p.PlayerIndex,BattleEventType.FireDamage,PickupType.Torch,ulong.MaxValue);
+            }else{
+                var recall=asm.GetType("BetterEagle.Recall");
+                var ft=recall.GetNestedType("Flight",System.Reflection.BindingFlags.NonPublic);
+                var flight=Activator.CreateInstance(ft,true);
+                AccessTools.Field(ft,"Owner").SetValue(flight,p);
+                AccessTools.Field(ft,"Damage").SetValue(flight,20);
+                AccessTools.Field(ft,"Kind").SetValue(flight,DamageType.Slash);
+                AccessTools.Method(recall,"Hurt").Invoke(null,new object[]{flight,target,.20f,false});
+            }
+            step=1;due=Time.time+(trial==0?3f:.5f);return;
+        }
+        log.LogInfo($"Credit result {trial} ready={p.IsEffectActive(power)} victimHP={target?.health.Value}");
+        trial++;step=0;
     }
     static bool archery;
     static void Archery(Player p){
