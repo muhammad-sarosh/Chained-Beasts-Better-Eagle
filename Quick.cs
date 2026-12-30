@@ -218,6 +218,7 @@ public class Quick : BasePlugin {
         var flag=System.IO.Path.Combine(Paths.GameRootPath,"batch.flag");
         if(System.IO.File.Exists(flag))variant=int.Parse(System.IO.File.ReadAllText(flag));
         if(crossbow)variant=0;
+        if(variant==29){grab=true;probe=true;variant=0;}
         if(variant==28){creditTest=true;probe=true;variant=0;}
         if(variant==27){archery=true;probe=true;variant=0;}
         if(variant==26){special=true;probe=true;variant=0;trial=3;log.LogInfo("Grapple tests only");}
@@ -257,7 +258,7 @@ public class Quick : BasePlugin {
         return;
     }
     if(stage==17){
-        try{if(creditTest)CreditTest(subject);else if(archery)Archery(subject);else if(cadence)Cadence(subject);else if(special)Special(subject);else if(measure)Measure(subject);else Probe(subject);}catch(Exception ex){stage=14;log.LogError(ex);}
+        try{if(grab)Grab(subject);else if(creditTest)CreditTest(subject);else if(archery)Archery(subject);else if(cadence)Cadence(subject);else if(special)Special(subject);else if(measure)Measure(subject);else Probe(subject);}catch(Exception ex){stage=14;log.LogError(ex);}
         return;
     }
     if(stage==16){
@@ -535,6 +536,47 @@ public class Quick : BasePlugin {
             log.LogInfo($"Count {type} major={checkingMajor} landed={n} ready={p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow)}");
         }finally{checkingMini=false;checkingMajor=false;reset.Invoke(null,null);}
         row++;
+    }
+    static bool grab,bodyLaunched;
+    [HarmonyPatch(typeof(NetworkAgent),"LaunchGrappledAgentRPC"),HarmonyPrefix]
+    static void GrabRelease(NetworkAgent __instance){
+        if(grab && __instance==subject)bodyLaunched=true;
+    }
+    static void Grab(Player p){
+        if(Time.time>deadline || trial>=3){log.LogInfo($"Grab complete {trial}");stage=14;return;}
+        if(Time.time<due)return;
+        var power=NetworkAttackEffects.eType.PowerThrow;
+        var type=trial==0?PickupType.CrossbowEmpty:trial==1?PickupType.Crossbow:PickupType.Sword;
+        log.LogInfo($"Grab {trial} step={step} held={p.CurrentWeapon?.pickupData?.pickupType} ready={p.IsEffectActive(power)} carried={p.HasGrappledAgent} release={bodyLaunched}");
+        switch(step){
+            case 0:
+                bodyLaunched=false;body=null;
+                foreach(var e in UnityEngine.Object.FindObjectsOfType<Enemy>())
+                    if(e && e.IsSpawned && !e.IsDeadOrDying && !e.IsPlayerTeam && !e.IsInvulnerable && e.IsTrippable){body=e;break;}
+                if(!body){due=Time.time+.5f;return;}
+                body.health.Value=100;
+                p.ReceivePickupRpc(type,100,0,0,p.transform.position,0,-1,false);
+                due=Time.time+.7f;break;
+            case 1:
+                p.ApplyPowerThrow(4);
+                forward=p.agentModel.transform.forward;forward.y=0;forward=forward.normalized;
+                body.TeleportBody(p.transform.position+forward,Quaternion.LookRotation(-forward));
+                body.TripRPC(5,false,true);
+                due=Time.time+.4f;break;
+            case 2:
+                body.TeleportBody(p.transform.position+forward,Quaternion.LookRotation(-forward));
+                Press(p.InputUser.Player.Interact,true);due=Time.time+.15f;break;
+            case 3:
+                Press(p.InputUser.Player.Interact,false);due=Time.time+.9f;break;
+            case 4:
+                if(!p.HasGrappledAgent){p.GrappleAgent(body);due=Time.time+1;return;}
+                Press(p.InputUser.Player.Throw,true);due=Time.time+.45f;break;
+            case 5:
+                Press(p.InputUser.Player.Throw,false);due=Time.time+1.7f;break;
+            default:
+                trial++;step=0;return;
+        }
+        step++;
     }
     static bool creditTest;
     static void CreditTest(Player p){
@@ -906,6 +948,7 @@ public class Quick : BasePlugin {
     [HarmonyPatch(typeof(Projectile),"Launch"), HarmonyPostfix]
     static void Launched(Projectile __instance){
         var proj=__instance;
+        if(grab && proj.throwerAgent==subject)log.LogInfo($"Grab projectile {proj.pickupType} powered={proj.powerThrow} carrying={subject.HasGrappledAgent} released={bodyLaunched} step={step}");
         if((measure||special||archery) && stage==17 && proj.throwerAgent==subject && target && !target.IsDead){
             log.LogInfo($"Shot {trial} {proj.pickupType} empowered={proj.powerThrow} damage={proj.damage} scale={proj.damageScale} charge={proj.throwCharge}");
             proj.transform.position=target.transform.position+Vector3.up;

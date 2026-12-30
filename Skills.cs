@@ -15,6 +15,7 @@ static class Skills
         internal float Progress, BlockStart=-100;
         internal bool Stored;
         internal Enemy Thrown;
+        internal int GrappleFrame=-10;
         internal readonly HashSet<(IntPtr,ulong)> Credited=new();
         internal PickupType? Expected;
         internal int Durability;
@@ -145,15 +146,25 @@ static class Skills
     internal static bool Ammo(PickupType type)=>type is PickupType.CrossbowBolt or PickupType.Arrow
         or PickupType.ArrowPoison or PickupType.ArrowBomb;
 
-    // The game checks PowerThrow inside Launch even for ammunition.
+    // A grapple can eject a held item as a projectile. Only intentional
+    // weapon throws should spend the charge.
+    // Cover nested launches before the carry flag is set or just after it clears.
+    [HarmonyPatch(typeof(NetworkAgent),"GrappleAgent"),HarmonyPrefix]
+    static void Grip(NetworkAgent __instance,NetworkAgent __0){
+        var p=__instance.TryCast<Player>();
+        if(Enabled(p) && __0 && __0.TryCast<Enemy>())Get(p).GrappleFrame=Time.frameCount;
+    }
+    static bool Grappling(Player p)=>p.HasGrappledAgent || p.IsGrappling || p.WaitingForGrapple ||
+        Time.frameCount-Get(p).GrappleFrame<=1;
+    static bool Preserve(Player p,PickupType type)=>Ammo(type) || type==PickupType.ThrownEnemy || Grappling(p);
     [ThreadStatic] static Player shooting;
     [HarmonyPatch(typeof(Projectile),"Launch"),HarmonyPrefix]
     static void BeginShot(Unity.Netcode.NetworkObject __5,PickupType __6,out Player __state){
         __state=shooting;
         shooting=null;
-        if(!Ammo(__6) || !__5)return;
+        if(!__5)return;
         var p=__5.GetComponent<Player>();
-        if(Enabled(p))shooting=p;
+        if(Enabled(p) && Preserve(p,__6))shooting=p;
     }
     [HarmonyPatch(typeof(NetworkAgent),"IsEffectActive"),HarmonyPrefix]
     static bool ShotEffect(NetworkAgent __instance,Effect __0,ref bool __result){
@@ -167,8 +178,13 @@ static class Skills
     [HarmonyPatch(typeof(Projectile),"Launch"),HarmonyPostfix,HarmonyPriority(Priority.First)]
     static void Launched(Projectile __instance,Player __state)
     {
+        var protectedPlayer=shooting;
         shooting=__state;
         var missile=__instance;
+        if(protectedPlayer && missile.throwerAgent==protectedPlayer && !missile.firedByTrap && !missile.isReflection){
+            missile.powerThrow=false;
+            return;
+        }
         if(!missile.IsServer || missile.firedByTrap || missile.isReflection ||
            !missile.throwerAgent || Ammo(missile.pickupType) || (!Recall.ArenaObject(missile.pickupType) && (!missile.convertToPickupOnImpact || missile.neverAPickup)))return;
         var p=missile.throwerAgent.TryCast<Player>();
@@ -200,7 +216,9 @@ static class Skills
     static void BeginBody(NetworkAgent __instance)
     {
         var p=__instance.TryCast<Player>();
-        if(Tune.GameCredit.On || !Lethal(p) || !p.grappledAgent)return;
+        if(!Enabled(p) || !p.grappledAgent)return;
+        Get(p).GrappleFrame=Time.frameCount;
+        if(Tune.GameCredit.On || !Lethal(p))return;
         var body=p.grappledAgent.TryCast<Enemy>();
         // Track attribution only. The game owns the entire grapple throw.
         if(body && !body.IsPlayerTeam)Get(p).Thrown=body;
