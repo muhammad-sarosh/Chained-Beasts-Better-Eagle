@@ -1,6 +1,6 @@
-# Better Eagle 0.2.14
+# Better Eagle 0.2.15
 
-Import BetterEagle-0.2.14.zip in Beast Manager for Chained Beasts build 27542405. The host runs the mod. Online play is unverified.
+Import BetterEagle-0.2.15.zip in Beast Manager for Chained Beasts build 27542405. The host runs the mod. Online play is unverified.
 
 ## Controls
 
@@ -23,6 +23,8 @@ Build.ps1 compiles the plugin and validates the package through the sibling Beas
 Test.ps1 -Batch -Variant 0 runs Lethal. Use 1 for Silent or 2 for Patient. The Patient test compares shielded and shieldless frontal attacks with a rear hit as a negative control, waits seven seconds each time, and clears the second native charge after 3.5 seconds to check recovery. Other trials supply charges directly. Outgoing contacts use controlled impacts against live enemies. Trials 8 and 9 equip a one-durability shield, force the block check and request shield shatter through the game damage system. Trial 10 checks an ordinary thrown kill. Trial 11 uses a controlled miniboss classification and a barrel or wheel throw. Verify.py checks shield loss and the returned weapon independently. It changes the hold time in memory on the second throw. After Batch complete, run python -B Verify.py. Run Test.ps1 again for normal manual testing.
 
 Automated tests run hidden. Test.ps1 -Loop -Variant 0, 1 or 2 positions live enemies for melee kills, backstabs or a shieldless guard, then waits seven seconds before throwing for Lethal and Patient. Silent throws after a short delay. Each starts on a different variant and switches in the arena. The loop uses a virtual gamepad for throw input and leaves projectile collisions to the game. Patient holds the bound block button and faces nearby enemies until a live attack grants a charge. The batch uses the same block input with controlled damage. Both check the weapon and durability after pickup. Check the most recent loop with python -B CheckLoop.py. The manual launcher uses monitor 2 and reveals the game once the arena pauses.
+
+Test.ps1 -Barca starts at the first boss with debug day snapshots disabled. While Barca is mounted, melee hits on his rhino earn progress and empowered weapons can return from it. Once he dismounts, only Barca counts for that fight. Test.ps1 -MountCheck tests both phases and an axe return with controlled impacts. Check with python -B CheckSpecial.py.
 
 Test.ps1 -Crossbow starts a paused Lethal Eagle run with an empowered crossbow throw ready. In the isolated manual arena, press F1 for Lethal, F2 for Silent or F3 for Patient. The top bar shows the selected variant. Changing variants clears stored charges and boss progress while keeping equipment. Returning to the lobby and readying an Eagle starts another test run. These shortcuts and the extra pickup and embed logs belong to Quick.dll only.
 

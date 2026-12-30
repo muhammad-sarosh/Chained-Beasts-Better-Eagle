@@ -185,6 +185,7 @@ public class Quick : BasePlugin {
     if(stage++==1){
         if(barca){
             var opts=SROptions.Current;
+            opts.disableDebugDaySnapshots=true;
             opts.forceStartingDay=GladiatorConsts.GetDaysPerAct(EnemyAct.Carthage_0);
             opts.enemyAct=EnemyAct.Carthage_0;
             opts.forceBossType=EnemyType.BigBoss_Rhino;
@@ -240,6 +241,7 @@ public class Quick : BasePlugin {
         var flag=System.IO.Path.Combine(Paths.GameRootPath,"batch.flag");
         if(System.IO.File.Exists(flag))variant=int.Parse(System.IO.File.ReadAllText(flag));
         if(crossbow)variant=0;
+        if(variant==30){mountCheck=true;probe=true;variant=0;}
         if(variant==29){grab=true;probe=true;variant=0;}
         if(variant==28){creditTest=true;probe=true;variant=0;}
         if(variant==27){archery=true;probe=true;variant=0;}
@@ -280,7 +282,7 @@ public class Quick : BasePlugin {
         return;
     }
     if(stage==17){
-        try{if(grab)Grab(subject);else if(creditTest)CreditTest(subject);else if(archery)Archery(subject);else if(cadence)Cadence(subject);else if(special)Special(subject);else if(measure)Measure(subject);else Probe(subject);}catch(Exception ex){stage=14;log.LogError(ex);}
+        try{if(mountCheck)MountCheck(subject);else if(grab)Grab(subject);else if(creditTest)CreditTest(subject);else if(archery)Archery(subject);else if(cadence)Cadence(subject);else if(special)Special(subject);else if(measure)Measure(subject);else Probe(subject);}catch(Exception ex){stage=14;log.LogError(ex);}
         return;
     }
     if(stage==16){
@@ -336,7 +338,7 @@ public class Quick : BasePlugin {
     static void Backstab(Player __instance){
         if(stage==16 && __instance==subject)log.LogInfo("Player backstab actions");
     }
-    static bool barca => !Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-eagleBarca")>=0;
+    static bool barca => Array.IndexOf(Environment.GetCommandLineArgs(),"-eagleBarca")>=0;
     static bool crossbow => !Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-eagleCrossbow")>=0;
     static bool swapTest;
     static int swapCase;
@@ -563,6 +565,54 @@ public class Quick : BasePlugin {
             log.LogInfo($"Count {type} major={checkingMajor} landed={n} ready={p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow)}");
         }finally{checkingMini=false;checkingMajor=false;reset.Invoke(null,null);}
         row++;
+    }
+    static bool mountCheck;
+    static Rhino mount;
+    static void MountCheck(Player p){
+        if(Time.time>deadline){stage=14;log.LogError("Mount timeout");return;}
+        if(Time.time<due)return;
+        var power=NetworkAttackEffects.eType.PowerThrow;
+        if(step==0){
+            mount=UnityEngine.Object.FindObjectOfType<Rhino>();
+            if(!mount || !mount.rider)return;
+            target=mount.rider;
+            p.ReceivePickupRpc(PickupType.Axe,100,0,0,p.transform.position,0,-1,false);
+            step=1;due=Time.time+4;return;
+        }
+        var skills=typeof(BetterEagle.Plugin).Assembly.GetType("BetterEagle.Skills");
+        var reset=AccessTools.Method(skills,"ClearStageCharges");
+        var state=AccessTools.Method(skills,"Get").Invoke(null,new object[]{p});
+        float Progress()=>(float)AccessTools.Field(state.GetType(),"Progress").GetValue(state);
+        void Strike(NetworkHealthObject victim,int amount){
+            var src=new DamageEventSourceDirectionalAttack(p.NetworkObject,true,p.transform.position,Vector3.forward,Vector3.forward,true,true);
+            src.skipAvoidRoll=true;
+            var hit=victim.TakeDamage(amount,0,DamageType.Slash,src,false,false,false,false,false);
+            log.LogInfo($"Strike {victim.name} landed={hit?.HitLanded} amount={hit?.damageAmount} blocked={hit?.blockedDamageAmount} progress={Progress():F2} charged={p.IsEffectActive(power)}");
+        }
+        log.LogInfo($"Mount step={step} rider={mount.rider==target} mounted={target.currentMount==mount} state={mount.State} hp={mount.health.Value}/{target.health.Value} held={p.CurrentWeapon?.pickupData?.pickupType} charged={p.IsEffectActive(power)}");
+        if(step==1){
+            reset.Invoke(null,null);
+            for(int i=0;i<3;i++)Strike(mount,2);
+            if(!p.IsEffectActive(power))p.ApplyPowerThrow(4);
+            p.throwAimDirection.Value=(mount.transform.position-p.transform.position).normalized;
+            step=2;due=Time.time+2.5f;
+            p.ExecuteThrow(p.CurrentWeapon,NetworkAgent.eAttackMode.ThrowWeapon);
+        }else if(step==2){
+            reset.Invoke(null,null);
+            Strike(mount,Mathf.Max(2,target.health.Value/2));
+            step=3;due=Time.time+5;
+        }else if(target.currentMount==mount || mount.launchingRider && mount.rider || target.IsInvulnerable){
+            if(target.currentMount==mount && !mount.launchingRider && target.health.Value>10)
+                Strike(mount,8);
+            due=Time.time+1;
+        }else{
+            reset.Invoke(null,null);
+            Strike(mount,2);
+            log.LogInfo($"Dismounted mount progress={Progress():F2}");
+            for(int i=0;i<3;i++)Strike(target,2);
+            log.LogInfo($"Mount check complete charged={p.IsEffectActive(power)}");
+            stage=14;
+        }
     }
     static bool grab,bodyLaunched;
     [HarmonyPatch(typeof(NetworkAgent),"LaunchGrappledAgentRPC"),HarmonyPrefix]
@@ -975,6 +1025,10 @@ public class Quick : BasePlugin {
     [HarmonyPatch(typeof(Projectile),"Launch"), HarmonyPostfix]
     static void Launched(Projectile __instance){
         var proj=__instance;
+        if(mountCheck && step==2 && proj.throwerAgent==subject && proj.pickupType==PickupType.Axe){
+            proj.transform.position=mount.mainCollider.bounds.center;
+            proj.HandleTriggerWithOtherHealthObject(mount,mount.mainCollider,true);return;
+        }
         if(grab && proj.throwerAgent==subject)log.LogInfo($"Grab projectile {proj.pickupType} powered={proj.powerThrow} carrying={subject.HasGrappledAgent} released={bodyLaunched} step={step}");
         if((measure||special||archery) && stage==17 && proj.throwerAgent==subject && target && !target.IsDead){
             log.LogInfo($"Shot {trial} {proj.pickupType} empowered={proj.powerThrow} damage={proj.damage} scale={proj.damageScale} charge={proj.throwCharge}");

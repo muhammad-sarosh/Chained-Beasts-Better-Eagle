@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.14")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.15")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -194,6 +194,16 @@ static class Recall
         p.canEmbed=false;
     }
 
+    [HarmonyPatch(typeof(Projectile),"HandleTriggerWithOtherHealthObject"), HarmonyPrefix]
+    static void MountContact(Projectile __instance,NetworkHealthObject __0,out ContactState __state){
+        var mount=__0?.TryCast<Rhino>();
+        if(mount && mount.rider && mount.rider.currentMount==mount)
+            Contact(__instance,mount.rider,out __state);
+        else{__state=current;current=null;}
+    }
+    [HarmonyPatch(typeof(Projectile),"HandleTriggerWithOtherHealthObject"), HarmonyPostfix]
+    static void MountEnd(Projectile __instance,ContactState __state)=>EndContact(__instance,__state);
+
     [HarmonyPatch(typeof(PickupManager),"CreatePickupRpc"), HarmonyPrefix]
     static bool Hold(PickupManager __instance, Vector3 __0, Quaternion __1, PickupType __2,
         int __3, int __4, EnemyType __5, int __6, Vector3 __7, Vector3 __8, ulong __9, int __10, bool __11)
@@ -232,6 +242,7 @@ static class Recall
         if (__3 || current==null || current.Missile!=p || current.Recalled ||
             __result==null || !__result.hitObject)return;
         var agent=__result.hitObject.TryCast<NetworkAgent>();
+        if(!agent && __result.hitObject.TryCast<Rhino>())agent=current.Agent;
         if(!agent || agent.IsPlayerTeam)return;
         Plugin.Logger.LogInfo($"Impact {p.pickupType} landed={__result.HitLanded} damage={__result.damageAmount} blocked={__result.blockedDamageAmount} kill={__result.killingBlow}");
         if(__result.damageAmount<=0 && __result.blockedDamageAmount<=0 && !__result.killingBlow)return;
@@ -251,7 +262,7 @@ static class Recall
         var f=new Flight {Owner=owner, Data=data, Visual=visual, Start=p.transform.position,
             Rotation=visual.transform.rotation, Due=Time.time+Tune.Delay.Value,
             Target=agent, Damage=result?.damageAmount??0, Kind=p.damageType};
-        f.Embedded=Tune.Embed.On && current.CanEmbed && !shieldOnly && !killed &&
+        f.Embedded=Tune.Embed.On && current.CanEmbed && result?.hitObject==agent && !shieldOnly && !killed &&
             !f.Target.IsPlayerTeam && result.blockedDamageAmount==0 &&
             data.pickupType!=PickupType.Mace && data.pickupType!=PickupType.Club_2H;
         if(f.Embedded) f.Offset=f.Target.transform.InverseTransformPoint(f.Start);

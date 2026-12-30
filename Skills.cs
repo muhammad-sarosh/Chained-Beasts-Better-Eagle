@@ -422,6 +422,11 @@ static class Skills
         var s=Get(p);
         if(p.PlayerData.BeastVariantIndex!=0 || Charged(p) || __result.killingBlow)return;
         var enemy=__instance.TryCast<Enemy>();
+        var mount=__instance.TryCast<Rhino>();
+        if(mount){
+            enemy=mount.rider;
+            if(!enemy || enemy.currentMount!=mount || mount.launchingRider)return;
+        }
         if(!enemy || enemy.IsPlayerTeam)return;
         var type=enemy.MyEnemyType;
         bool major=type.ToString().StartsWith("BigBoss_",StringComparison.Ordinal) || type==EnemyType.Emperor;

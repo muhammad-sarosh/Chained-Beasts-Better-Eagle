@@ -6,7 +6,16 @@ from pathlib import Path
 path = Path(sys.argv[1] if len(sys.argv)>1 else "Smoke/BepInEx/LogOutput.log")
 log = path.read_text(encoding="utf-8-sig", errors="replace")
 assert "[Error" not in log, "The hidden test reported an error"
-if "Credit complete" in log:
+if "Mount check complete" in log:
+    mounted,rest=log.split("Mount step=2",1)
+    assert "Mount step=1 rider=True mounted=True" in mounted
+    assert mounted.count("Axe +1/3")==3 and "progress=0.00 charged=True" in mounted.replace(",",".")
+    assert "post-catch expected=Axe/99 held=Axe/99 matched=True" in mounted
+    assert "rider=False mounted=False" in rest
+    after=rest.replace(",",".").split("Dismounted mount progress=0.00",1)[1]
+    assert after.count("Axe +1/3")==3 and "Mount check complete charged=True" in after
+    print("PASS mounted hits, axe recall, riderless exclusion and dismounted boss hits")
+elif "Credit complete" in log:
     assert "Credit complete 2" in log
     for i in (0,1):
         start=log.split(f"Credit start {i} ",1)[1]
