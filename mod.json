@@ -3,7 +3,7 @@
   "gameBuild": 27542405,
   "id": "chainedbeasts.bettereagle",
   "name": "Better Eagle",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "scope": "everyone",
   "description": "Choose Better Eagle in Change Beast or replace Eagle in settings. All three variants share Eagle progression and recall empowered weapons on hit.",
   "configs": [

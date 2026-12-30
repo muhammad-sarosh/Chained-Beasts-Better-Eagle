@@ -104,8 +104,9 @@ else:
         return sum(values)/len(values)
     base=speed(0,1,3)
     powered=speed(1,1,3)
-    early=speed(2,1,3)
-    late=speed(2,8,10)
+    early=speed(2,1,2.5)
+    late=speed(2,3,5)
+    assert abs(speed(2,3,3.5)/base-1)<.08 and abs(speed(2,8,10)/base-1)<.08
     assert powered>base*1.2 and abs(early/powered-1)<.08 and abs(late/base-1)<.08, (base,powered,early,late)
     assert "launched Flail empowered=True" in log
     print("PASS normal, empowered, early and late Better Eagle spin speeds",base,powered,early,late)

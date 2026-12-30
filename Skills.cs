@@ -144,8 +144,7 @@ static class Skills
         p.ApplyPowerThrow(86400f);
     }
 
-    // Native Patient Eagle grants eight game seconds on a shield block.
-    const float SpinDuration=8f;
+    const float SpinDuration=3f;
     [HarmonyPatch(typeof(WeaponFlail),"ChargeUpdate"),HarmonyPrefix]
     static void Spin(WeaponFlail __instance,out float __state){
         __state=__instance.rotationSpeed;

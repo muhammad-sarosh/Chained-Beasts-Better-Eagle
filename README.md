@@ -1,6 +1,6 @@
-# Better Eagle 0.3.3
+# Better Eagle 0.3.4
 
-Import BetterEagle-0.3.3.zip in Beast Manager for Chained Beasts build 27542405. This is a pre-release. For multiplayer testing, install the same version and use the same setting on every machine. Online play is unverified.
+Import BetterEagle-0.3.4.zip in Beast Manager for Chained Beasts build 27542405. This is a pre-release. For multiplayer testing, install the same version and use the same setting on every machine. Online play is unverified.
 
 ## Choosing an Eagle
 
@@ -8,7 +8,7 @@ Open Change Beast. Better Eagle appears immediately to the right of Eagle and sh
 
 The only setting is ReplaceExistingEagle in BepInEx/config/chainedbeasts.bettereagle.cfg. It defaults to false. Set it to true and restart the game to use Better Eagle in the original Eagle slot. Upgrading removes old tuning keys and uses the tested combat defaults.
 
-Empowered weapons fly back on hit. If you pick up another weapon first, the returning weapon drops at your feet. Normal throws and props do not return. Empowered flail spins slow to normal speed over the last half-second of an eight-second window starting with the first spin per charge. The throw stays empowered. Shooting a bow or throwing a grappled enemy preserves your charge.
+Empowered weapons fly back on hit. If you pick up another weapon first, the returning weapon drops at your feet. Normal throws and props do not return. Empowered flail spins slow to normal speed over the last half-second of a three-second window starting with the first spin per charge. The throw stays empowered. Shooting a bow or throwing a grappled enemy preserves your charge.
 
 - Better Lethal Eagle earns charges from kills and repeated melee hits on bosses and minibosses. The meter preserves progress when changing weapons or targets. A victim entering execution grants credit once.
 - Better Silent Eagle earns charges from melee backstabs.
