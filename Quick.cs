@@ -218,7 +218,6 @@ public class Quick : BasePlugin {
     if(stage==13 && g.IsServer && g.uiState!=null && g.uiState.connected[0] && !g.uiState.gameStarting && g.uiState.GetState(0)==GameServerLobby.eState.READY && !Wait(1)){
         if(g.uiState.beastIndex[0]!=(int)BeastType.Eagle)return;
         variant=g.uiState.beastVariantIndex[0];
-        ((bool[])AccessTools.Field(typeof(BetterEagle.Plugin),"Chosen").GetValue(null))[0]=true;
         stage=7;
         g.HandleGameStart();
         return;
@@ -293,10 +292,19 @@ public class Quick : BasePlugin {
         if(variant==20){probe=true;variant=0;}
         if(variant>=10){physical=true;variant=(variant-10+1)%3;}
         g.HandleCharacterVariantFocusedRpc(c,(int)BeastType.Eagle,variant);
-        g.HandleCharacterVariantSelectedRpc(c,(int)BeastType.Eagle,variant);stage++;return;
+        stage++;return;
+    }
+    if(stage==4 && st==GameServerLobby.eState.CHARACTER_NAVIGATE){
+        bool merged=(bool)AccessTools.Field(typeof(BetterEagle.Plugin),"Replace").GetValue(null);
+        if(!merged)g.HandleNavigationRpc(c,(int)eNavigation.Right);
+        stage=5;return;
+    }
+    if(stage==5 && st==GameServerLobby.eState.CHARACTER_NAVIGATE){
+        log.LogInfo($"Submitting {g.ui.pages[0].characterName.GetComponent<TMPro.TMP_Text>().text}");
+        g.HandleSubmit(c);return;
     }
     if(stage>=4&&g.uiState.beastIndex[i]==(int)BeastType.Eagle && g.uiState.beastVariantIndex[i]==variant){
-        ((bool[])AccessTools.Field(typeof(BetterEagle.Plugin),"Chosen").GetValue(null))[0]=true;
+        log.LogInfo($"Selected {g.ui.pages[0].characterName.GetComponent<TMPro.TMP_Text>().text}");
         if(st==GameServerLobby.eState.READY){stage=6;next+=3;return;}
         g.HandleNavigationCharacterConfirmRpc(c);stage=5;
     }
@@ -347,6 +355,8 @@ public class Quick : BasePlugin {
         log.LogInfo($"Completed levels={NetworkSession.Instance.runDataManager.CompletedLevels} rhinos={UnityEngine.Object.FindObjectsOfType<Rhino>().Length}");
         foreach(var e in UnityEngine.Object.FindObjectsOfType<Enemy>())log.LogInfo($"Boss check {e.MyEnemyType}");
     }
+    var enabled=AccessTools.Method(typeof(BetterEagle.Plugin).Assembly.GetType("BetterEagle.Skills"),"Enabled").Invoke(null,new object[]{p});
+    log.LogInfo($"Arena Better Eagle enabled={enabled}");
     log.LogInfo($"Arena {p.PlayerData.BeastType} {p.PlayerData.BeastVariantIndex} {p.CurrentWeapon?.WeaponClass} shield={p.HasShield}");
     if(stage==11){
         if(System.IO.File.Exists(System.IO.Path.Combine(Paths.GameRootPath,"batch.flag"))){
@@ -1276,6 +1286,12 @@ public class Quick : BasePlugin {
             }
             target.health.Value=(trial>=10 || (trial%2==1 && trial<6))?1:200;
             hp=target.health.Value;
+            if(trial==6){
+                // The preceding lethal hit can earn a persistent charge.
+                var skillType=typeof(BetterEagle.Plugin).Assembly.GetType("BetterEagle.Skills");
+                var chargeState=AccessTools.Method(skillType,"Get").Invoke(null,new object[]{p});
+                AccessTools.Field(chargeState.GetType(),"Stored").SetValue(chargeState,false);
+            }
             if(trial==6 && p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow))
                 p.AttackEffects.CancelTimedEffect(NetworkAttackEffects.eType.PowerThrow);
             if(trial!=6 && trial<10 && (trial>=2 || variant!=2))p.ApplyPowerThrow(2f);

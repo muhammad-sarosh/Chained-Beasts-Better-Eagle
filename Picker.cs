@@ -142,6 +142,16 @@ internal static class Picker
             __result=extra[i].GetNavigationVariant(__1);
     }
 
+    // Controller submit can commit the highlighted entry without invoking
+    // the pointer's variant selection callback. Capture it before leaving.
+    [HarmonyPatch(typeof(GameServerLobby),"HandleSubmitRpc"),HarmonyPrefix]
+    static void Submit(GameServerLobby __instance,ClientIdentifier __0){
+        int i=(int)__0.PlayerIndex;
+        var s=__instance.uiState;
+        if((uint)i<4 && s!=null && s.GetState(i)==GameServerLobby.eState.CHARACTER_NAVIGATE)
+            Select(__0,s.navBeastIndex[i]);
+    }
+
     [HarmonyPatch(typeof(GameServerLobby),"HandleCharacterVariantSelectedRpc"),HarmonyPrefix]
     static void Select(ClientIdentifier __0,int __1){
         int i=(int)__0.PlayerIndex;

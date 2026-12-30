@@ -1,6 +1,6 @@
-# Better Eagle 0.3.1
+# Better Eagle 0.3.2
 
-Import BetterEagle-0.3.1.zip in Beast Manager for Chained Beasts build 27542405. This is a pre-release. For multiplayer testing, install the same version and use the same setting on every machine. Online play is unverified.
+Import BetterEagle-0.3.2.zip in Beast Manager for Chained Beasts build 27542405. This is a pre-release. For multiplayer testing, install the same version and use the same setting on every machine. Online play is unverified.
 
 ## Choosing an Eagle
 

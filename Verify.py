@@ -32,7 +32,7 @@ for i,name in [(8,"Sword"),(9,"Spear")]:
     assert case.count("Catch ")==1 and "Silent mark applied" not in case,case
     print("PASS shield break",name)
 batch=log.split("CASE 10 Sword",1)[0]
-assert "Tuning visible=True lock=None" in batch
+assert "Submitting Better " in batch and "Selected Better " in batch and "Arena Better Eagle enabled=True" in batch
 if "Arena Eagle 2 " in log:
     assert "Guard source=Root dealer= unblockable=False" in log
     assert log.count("Input Block control=")==4
