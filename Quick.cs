@@ -337,6 +337,7 @@ public class Quick : BasePlugin {
             if(d==null || d.pickupType!=type || d.durability!=durability-1)continue;
             count++;
             distance=Vector3.Distance(items[i].transform.position,p.transform.position);
+            log.LogInfo($"Landing {swapCase} y={items[i].transform.position.y:F2} feet={p.transform.position.y:F2}");
         }
         log.LogInfo($"Swap result {swapCase} held={held?.pickupType}/{held?.durability} ground={type}/{durability-1} copies={count} distance={distance:F2}");
         if(++swapCase==incoming.Length){stage=14;log.LogInfo("Swap complete");return;}
@@ -420,8 +421,12 @@ public class Quick : BasePlugin {
                 if(e && !e.IsDead && e.IsSpawned && !e.IsPlayerTeam){target=e;break;}
             if(!target)return;
             var hit=new DamageEventData(target,2,false,false);
-            hit.startsExecution=true;
             var credit=AccessTools.Method(skills,"ThrowResult");
+            hit.startsExecution=false;
+            hit.killingBlow=false;
+            credit.Invoke(null,new object[]{p,target,true,hit});
+            log.LogInfo($"Ordinary impact refund={p.IsEffectActive(power)}");
+            hit.startsExecution=true;
             credit.Invoke(null,new object[]{p,target,true,hit});
             bool first=p.IsEffectActive(power);
             var state=AccessTools.Method(skills,"Get").Invoke(null,new object[]{p});
@@ -436,6 +441,13 @@ public class Quick : BasePlugin {
             p.ApplyPowerThrow(4);
             AccessTools.Method(finish,"End").Invoke(null,new object[]{p,args[2]});
             log.LogInfo($"Execution probe first={first} suppress={args[2]} duplicate={p.IsEffectActive(power)}");
+            p.ApplyPowerThrow(4);
+            var progress=AccessTools.Field(state.GetType(),"Progress");
+            progress.SetValue(state,12f);
+            bool wasActive=p.IsEffectActive(power);
+            AccessTools.Method(skills,"ClearStageCharges").Invoke(null,null);
+            var stored=AccessTools.Field(state.GetType(),"Stored").GetValue(state);
+            log.LogInfo($"Stage reset active={wasActive}->{p.IsEffectActive(power)} stored={stored} progress={progress.GetValue(state)}");
             step=1;
         }
         if(step==1){

@@ -49,6 +49,9 @@ internal static class Tune
         Show=new(2,"Show ready indicator",1),
         Refund=new(3,"Direct kill refund",1),
         NormalKill=new(3,"Normal throw kill charge",1),
+        Percent=new(3,"Scale by max HP",0),
+        MiniPct=new(3,"Miniboss HP per charge",25,5,100,1,"%"),
+        BossPct=new(3,"Boss HP per charge",15,5,100,1,"%"),
         Mini=new(3,"Miniboss charge",1),
         MiniDamage=new(3,"Miniboss damage",15,5,150,5," HP"),
         MiniHits=new(3,"Miniboss hits",3,1,10,1,""),
@@ -130,6 +133,14 @@ internal static class Tune
         dirty=true;
         note="Live preview. Save to keep changes.";
     }
+    static bool Visible(Setting s){
+        if(s.Page!=page)return false;
+        if(s==MiniHits || s==Hits)return ByHits.On;
+        if(s==Percent)return !ByHits.On;
+        if(s==MiniPct || s==BossPct)return !ByHits.On && Percent.On;
+        if(s==MiniDamage || s==Damage)return !ByHits.On && !Percent.On;
+        return true;
+    }
     internal static void Draw()
     {
         SyncCursor();
@@ -137,7 +148,7 @@ internal static class Tune
         if(!open)return;
         const float width=520;
         float x=Screen.width-width-18, y=74;
-        float n=all.FindAll(s=>s.Page==page).Count;
+        float n=all.FindAll(Visible).Count;
         float height=157+34*n;
         var area=new Rect(x,y,width,height);
         var old=GUI.color;
@@ -155,7 +166,7 @@ internal static class Tune
         float line=y+76;
         foreach(var s in all)
         {
-            if(s.Page!=page)continue;
+            if(!Visible(s))continue;
             GUI.Label(new Rect(x+16,line+3,211,24),s.Label);
             float was=s.Value;
             if(s.Unit==null)

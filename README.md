@@ -1,6 +1,6 @@
-# Better Eagle 0.2.7
+# Better Eagle 0.2.8
 
-Import BetterEagle-0.2.7.zip in Beast Manager for Chained Beasts build 27542405. The host runs the mod. Online play is unverified.
+Import BetterEagle-0.2.8.zip in Beast Manager for Chained Beasts build 27542405. The host runs the mod. Online play is unverified.
 
 ## Controls
 
@@ -11,7 +11,7 @@ Press F9 in the lobby or arena to open tuning. Opening the panel unlocks and sho
 - Flight adjusts hold time, speed, minimum and maximum travel times, arc and spin.
 - Impact adjusts extraction, return contacts, obstacles and the optional outgoing bonus. Set damage to zero to disable it. Direct hits on teammates during return are excluded. Explosions still follow game rules.
 - Charge controls persistence, timed duration and the ready indicator. Only one charge is stored. The overhead indicator shows when the next throw is empowered. An empowered hit that damages or breaks an enemy shield qualifies for recall even when the target loses no health. Launching spends the charge even on a miss. Patient needs another qualifying block before the next empowered throw. Guards while already charged do not spend extra stamina.
-- Lethal earns a charge on direct thrown kills, including arena objects. An enemy entering execution gives the reward immediately. Finishing that enemy cannot grant a second charge. F9 has separate switches for normal kill charges and empowered kill refunds. Only empowered weapons return. Props such as wheels, barrels and urns follow game physics and never spawn a return model. Against one miniboss, 15 melee damage earns a charge. Major bosses require 100. Hit counting uses 3 and 5 hits respectively. Switching boss targets resets progress.
+- Lethal earns a charge on direct thrown kills, including arena objects. An enemy entering execution gives the reward immediately. Finishing that enemy cannot grant a second charge. F9 has separate switches for normal kill charges and empowered kill refunds. Only empowered weapons return. Props such as wheels, barrels and urns follow game physics and never spawn a return model. Against one miniboss, 15 melee damage earns a charge. Major bosses require 100. Hit counting uses 3 and 5 hits respectively. F9 also offers Scale by max HP with 25% for minibosses and 15% for bosses, rounded up. Only melee hits advance these counters. Switching boss targets resets progress. Stage completion clears charges and progress. If you equip another weapon during recall, the returning weapon drops at your feet.
 - Silent earns a charge from melee backstabs. The optional throw backstab recharge remains disabled by default.
 - Patient can earn a charge by holding block against frontal enemy attacks without a shield. Health damage still applies. The default additional cost is 35% of maximum stamina. Perfect timing is optional. By default, blockable frontal attacks with no identified attacker also qualify. Disable Allow unidentified attacks under Patient to require a known enemy. Known friendly hits are excluded.
 

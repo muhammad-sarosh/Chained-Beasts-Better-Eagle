@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.7")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.8")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -97,7 +97,8 @@ static class Recall
         public DamageType Kind;
         public NetworkAgent Target;
         public Vector3 Offset;
-        public bool Embedded, Pulled;
+        public bool Embedded, Pulled, Falling;
+        public Vector3 Landing;
         public readonly HashSet<IntPtr> Seen=new();
     }
 
@@ -320,7 +321,12 @@ static class Recall
         var p=f.Owner;
         var d=f.Data;
         if (!p || !p.IsSpawned || !f.Visual) return true;
-        if (!p.IsDead)
+        if(f.Falling){
+            float fall=Mathf.Clamp01((Time.time-f.Due)/f.Duration);
+            f.Visual.transform.position=Vector3.Lerp(f.Start,f.Landing,fall*fall);
+            if(fall<1)return false;
+        }
+        else if (!p.IsDead)
         {
             if(f.Embedded && !f.Pulled && f.Target && !f.Target.IsDead)
             {
@@ -354,6 +360,18 @@ static class Recall
                 Skills.CheckCatch(p,d.pickupType,d.durability);
                 return true;
             }
+            // Once diverted, the weapon falls where it arrived even if the owner moves.
+            f.Falling=true;
+            f.Start=end;
+            f.Landing=end;
+            float floor=p.transform.position.y;
+            if(Physics.Raycast(end+Vector3.up*.1f,Vector3.down,out RaycastHit ground,4f,p.groundLayerMask,QueryTriggerInteraction.Ignore))
+                floor=ground.point.y;
+            f.Landing.y=floor+.10f;
+            f.Due=Time.time;
+            f.Duration=Mathf.Clamp(Mathf.Sqrt(2f*Mathf.Max(0,end.y-f.Landing.y)/18f),.12f,.55f);
+            Plugin.Logger.LogInfo($"Divert {d.pickupType} y={end.y:F2} floor={floor:F2}");
+            return false;
         }
         Plugin.Logger.LogInfo($"Ground return {d.pickupType}");
         if (PickupManager.InstanceExists)

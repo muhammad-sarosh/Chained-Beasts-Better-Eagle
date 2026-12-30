@@ -11,6 +11,8 @@ if "Swap complete" in log:
         entry=f"Swap result {i} held={new}/{500000+i} ground={old}/{123455+100*i} copies=1 distance="
         distance=float(log.split(entry,1)[1].splitlines()[0].replace(",","."))
         assert 0<=distance<2, distance
+        height,feet=re.search(rf"Landing {i} y=([-.,0-9]+) feet=([-.,0-9]+)",log).groups()
+        assert abs(float(height.replace(",","."))-float(feet.replace(",",".")))<0.2
     assert log.count("Ground return ")==3
     print("PASS occupied hand, three ground returns")
 elif "Execution result" in log:
@@ -20,6 +22,8 @@ elif "Execution result" in log:
     print("PASS execution granted one early charge and no duplicate")
 else:
     assert "Probe complete" in log
+    assert "Ordinary impact refund=False" in log
+    assert "Stage reset active=True->False stored=False progress=0" in log
     assert "Execution probe first=True suppress=True duplicate=False" in log
     profiles = re.findall(r"Progression mod=(True|False) beast=Eagle level=(\d+) unlocked=(\S+)",log)
     assert len(profiles)==2 and profiles[0][0]!=profiles[1][0] and profiles[0][1:]==profiles[1][1:], profiles

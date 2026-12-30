@@ -48,9 +48,22 @@ static class Skills
                 fx.Stop(false,ParticleSystemStopBehavior.StopEmittingAndClear);
     }
 
+    [HarmonyPatch(typeof(GameLevel),"OnLevelCompleteForPeer"), HarmonyPostfix]
+    static void ClearStageCharges()
+    {
+        foreach(var s in players.Values){
+            s.Stored=false;
+            s.Progress=0;
+            ReleaseEye(s);
+            if(s.Player && s.Player.IsSpawned && Enabled(s.Player) && Charged(s.Player))
+                s.Player.AttackEffects.CancelTimedEffect(Effect.PowerThrow);
+        }
+    }
+
     [HarmonyPatch(typeof(GameLevel),"OnNetworkDespawn"), HarmonyPrefix]
     static void End()
     {
+        ClearStageCharges();
         Recall.Clear();
         Clear();
     }
@@ -167,7 +180,8 @@ static class Skills
     {
         if(!Lethal(p) || !enemy || enemy.IsPlayerTeam ||
             !(powered?Tune.Refund.On:Tune.NormalKill.On))return;
-        if(!hit.killingBlow && !hit.startsExecution && !enemy.IsReadyForExecution && !enemy.IsReadyForGroupExecution)return;
+        // Readiness flags can be set on a living miniboss before a lethal hit.
+        if(!hit.killingBlow && !hit.startsExecution)return;
         if(!Get(p).Credited.Add(Key(enemy)))return;
         p.ApplyPowerThrow(4);
         Plugin.Logger.LogInfo($"Lethal kill charge empowered={powered} execution={hit.startsExecution} enemy={enemy.name}");
@@ -266,10 +280,11 @@ static class Skills
         if(Secondary || __3==null || !__3.DamageDealer || __0<=0)return;
         var p=__3.DamageDealer.TryCast<Player>();
         if(!Enabled(p))return;
-        bool thrown=Recall.Direct(p,__instance);
-        if(!thrown && !__3.isMelee)return;
-        __state=p;
-        if(thrown)__0*=1+Tune.Base.Factor;
+        if(Recall.Direct(p,__instance)){
+            __0*=1+Tune.Base.Factor;
+            return;
+        }
+        if(__3.isMelee)__state=p;
     }
 
     [HarmonyPatch(typeof(NetworkHealthObject),"TakeDamage"), HarmonyPostfix]
@@ -277,14 +292,13 @@ static class Skills
     {
         var p=__state;
         if(!p || __result==null)return;
-        if(!Recall.Direct(p,__instance) && __result.startsExecution && Lethal(p)){
+        if(__result.startsExecution && Lethal(p)){
             var victim=__instance.TryCast<Enemy>();
             if(victim && !victim.IsPlayerTeam && Get(p).Credited.Add(Key(victim)))p.ApplyPowerThrow(4);
         }
         if(!__result.HitLanded || __result.damageAmount<=0)return;
         var s=Get(p);
-        bool thrown=Recall.Direct(p,__instance);
-        if(thrown || p.PlayerData.BeastVariantIndex!=0 || Charged(p) || __result.killingBlow)return;
+        if(p.PlayerData.BeastVariantIndex!=0 || Charged(p) || __result.killingBlow)return;
         var enemy=__instance.TryCast<Enemy>();
         if(!enemy || enemy.IsPlayerTeam)return;
         var type=enemy.MyEnemyType;
@@ -296,7 +310,9 @@ static class Skills
         }
         s.Progress+=s.CountingHits?1:__result.damageAmount;
         float threshold=s.CountingHits?(mini?Tune.MiniHits.Value:Tune.Hits.Value):(mini?Tune.MiniDamage.Value:Tune.Damage.Value);
-        Plugin.Logger.LogInfo($"Lethal {type} progress={s.Progress}/{threshold}");
+        if(!s.CountingHits && Tune.Percent.On)
+            threshold=Mathf.Max(1,Mathf.CeilToInt(enemy.MaxHealth*(mini?Tune.MiniPct.Value:Tune.BossPct.Value)/100f));
+        Plugin.Logger.LogInfo($"Lethal {type} progress={s.Progress}/{threshold} max={enemy.MaxHealth}");
         if(s.Progress>=threshold)p.ApplyPowerThrow(4);
     }
 
