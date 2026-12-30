@@ -1,6 +1,6 @@
-# Better Eagle 0.2.15
+# Better Eagle 0.2.16
 
-Import BetterEagle-0.2.15.zip in Beast Manager for Chained Beasts build 27542405. The host runs the mod. Online play is unverified.
+Import BetterEagle-0.2.16.zip in Beast Manager for Chained Beasts build 27542405. The host runs the mod. Online play is unverified.
 
 ## Controls
 
@@ -8,7 +8,7 @@ Select an Eagle variant in Change Beast. The host uses F5 through F8 to choose B
 
 Press F9 in the lobby or arena to open tuning. Opening the panel unlocks and shows the pointer. Closing it restores the previous cursor state. Pause first to adjust values without attacking. Sliders and toggles update live. An effect already in progress keeps its assigned duration. Save writes BepInEx/config/chainedbeasts.bettereagle.cfg. Revert all restores the last saved values. Reset this tab loads defaults into the preview.
 
-- Flight adjusts hold time, speed, minimum and maximum travel times, arc and spin.
+- Flight adjusts hold time, speed, minimum and maximum travel times, arc and spin. Loose weapons fall during the impact delay. Embedded weapons stay attached. Short delays can start recall mid-fall, and a zero delay starts it immediately.
 - Impact adjusts extraction, return contacts, obstacles and the optional outgoing bonus. Extraction defaults to 5% of the original impact damage and each return hit to 20%. Positive damage rounds to the nearest integer with a minimum of 1. Set a percentage to zero to disable it. Direct hits on teammates during return are excluded. Explosions still follow game rules.
 - Charge controls persistence, timed duration and the ready indicator. Only one charge is stored. The overhead indicator shows when the next throw is empowered. An empowered hit that damages or breaks an enemy shield qualifies for recall even when the target loses no health. Launching spends the charge even on a miss. Patient needs another qualifying block before the next empowered throw. Guards while already charged do not spend extra stamina.
 - Lethal uses player battle events for kill credit by default. Extraction and return kills also qualify. A kill that the game never attributes to you may not count. An enemy entering execution gives the reward immediately. Finishing that enemy cannot grant a second charge. Turn off Use game kill credit under F9 > Lethal to restore the earlier source-specific system and its separate switches for normal throws and empowered refunds. Firing a bow or crossbow leaves a stored charge intact. Crossbow bolt kills still qualify for Lethal kill credit. Physically throwing the bow or crossbow spends a charge and can trigger recall. Throwing a grappled enemy deals normal damage and preserves any stored charge. Lethal earns a charge if the thrown enemy dies or kills another enemy on impact. Only empowered weapons return. Props such as wheels, barrels and urns use game physics and never spawn a return model.
@@ -26,7 +26,7 @@ Automated tests run hidden. Test.ps1 -Loop -Variant 0, 1 or 2 positions live ene
 
 Test.ps1 -Barca starts at the first boss with debug day snapshots disabled. While Barca is mounted, melee hits on his rhino earn progress and empowered weapons can return from it. Once he dismounts, only Barca counts for that fight. Test.ps1 -MountCheck tests both phases and an axe return with controlled impacts. Check with python -B CheckSpecial.py.
 
-Test.ps1 -Crossbow starts a paused Lethal Eagle run with an empowered crossbow throw ready. In the isolated manual arena, press F1 for Lethal, F2 for Silent or F3 for Patient. The top bar shows the selected variant. Changing variants clears stored charges and boss progress while keeping equipment. Returning to the lobby and readying an Eagle starts another test run. These shortcuts and the extra pickup and embed logs belong to Quick.dll only.
+Test.ps1 -Barca -Mace starts the boss test with a mace for checking the fall and return. Test.ps1 -Crossbow starts a paused Lethal Eagle run with an empowered crossbow throw ready. In the isolated manual arena, press F1 for Lethal, F2 for Silent or F3 for Patient. The top bar shows the selected variant. Changing variants clears stored charges and boss progress while keeping equipment. Returning to the lobby and readying an Eagle starts another test run. These shortcuts and the extra pickup and embed logs belong to Quick.dll only.
 
 Test.ps1 -Credit tests a credited burn and a controlled recall hit on live enemies. Test.ps1 -Probe compares the native and modified flail charge, reads Eagle unlocks for both lobby choices and exercises repeat execution credit with simulated damage events. Test.ps1 -Execution runs a live execution after a controlled thrown hit and clears the first charge to simulate spending it. Check either run with python -B CheckSpecial.py. Hidden tests exit after completion. Use only one isolated session at a time and keep Steam running.
 Test.ps1 -Swap checks pickups during the impact delay and return flight, including another weapon of the same type. Run python -B CheckSpecial.py to verify hand and ground durability, count and distance.

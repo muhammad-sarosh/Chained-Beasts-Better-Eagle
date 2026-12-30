@@ -66,14 +66,20 @@ elif "Special complete" in log:
     assert re.search(r"Result 5 .*body=[01] ",log)
     print("PASS retained charge and both kinds of grapple kill credit")
 elif "Swap complete" in log:
-    for i,(old,new) in enumerate([("Sword","Spear"),("Spear","Mace"),("Sword","Sword")]):
+    for i,(old,new) in enumerate([("Sword","Spear"),("Spear","Mace"),("Sword","Sword"),("Mace","Spear")]):
         entry=f"Swap result {i} held={new}/{500000+i} ground={old}/{123455+100*i} copies=1 distance="
         distance=float(log.split(entry,1)[1].splitlines()[0].replace(",","."))
         assert 0<=distance<2, distance
         height,feet=re.search(rf"Landing {i} y=([-.,0-9]+) feet=([-.,0-9]+)",log).groups()
         assert abs(float(height.replace(",","."))-float(feet.replace(",",".")))<0.2
-    assert log.count("Ground return ")==3
-    print("PASS occupied hand, three ground returns")
+    assert log.count("Ground return ")==4
+    samples=[tuple(map(float,row)) for row in re.findall(
+        r"Mace sample t=([\d.]+) y=([-\d.]+) bottom=([-\d.]+) floor=([-\d.]+)",log.replace(",","."))]
+    rest=[y for t,y,b,f in samples if .45<t<.64 and abs(b-f)<.08]
+    assert rest and max(rest)-min(rest)<.02, samples
+    assert any(y>rest[0]+.2 for t,y,b,f in samples if t<.2), samples
+    assert any(y>rest[0]+.1 for t,y,b,f in samples if t>.72), samples
+    print("PASS occupied hand, four ground returns and mace landing before recall")
 elif "Execution result" in log:
     assert re.search(r"Execution ready=.* charged=True", log)
     assert "Executing with charged=False" in log

@@ -15,6 +15,6 @@ $env:SteamAppId=$env:SteamGameId='3569420'
 $options='-monitor 2 -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -logFile player.log'
 if($MountCheck -or $Grab -or $Credit -or $Archery -or $Bodies -or $Cadence -or $Special -or $Damage -or $Batch -or $Loop -or $Probe -or $Execution -or $Swap){$options="-batchmode -noaudio $options"}
 if($Barca -or $MountCheck){$options+=" -eagleBarca"}
-if($Crossbow -or $Barca){$options+=" -eagleCrossbow"}
+if($Mace){$options+=" -eagleMace"} elseif($Crossbow -or $Barca){$options+=" -eagleCrossbow"}
 $proc=Start-Process -FilePath "$root\Smoke\ChainedBeasts.exe" -WorkingDirectory "$root\Smoke" -WindowStyle Hidden -ArgumentList $options -PassThru
 Write-Output "Isolated game PID $($proc.Id)"

@@ -240,7 +240,7 @@ public class Quick : BasePlugin {
         }
         var flag=System.IO.Path.Combine(Paths.GameRootPath,"batch.flag");
         if(System.IO.File.Exists(flag))variant=int.Parse(System.IO.File.ReadAllText(flag));
-        if(crossbow)variant=0;
+        if(crossbow || mace)variant=0;
         if(variant==30){mountCheck=true;probe=true;variant=0;}
         if(variant==29){grab=true;probe=true;variant=0;}
         if(variant==28){creditTest=true;probe=true;variant=0;}
@@ -316,10 +316,10 @@ public class Quick : BasePlugin {
         }
         var session=NetworkSession.Instance;
         if(!session.CanPause())return;
-        if(crossbow){
-            if(p.CurrentWeapon?.pickupData?.pickupType!=PickupType.Crossbow)return;
+        if(crossbow || mace){
+            if(p.CurrentWeapon?.pickupData?.pickupType!=testWeapon)return;
             p.ApplyPowerThrow(4);
-            log.LogInfo($"Crossbow equipped powered={p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow)}");
+            log.LogInfo($"{testWeapon} equipped powered={p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow)}");
         }else if(!p.HasShield || p.CurrentWeapon?.WeaponClass!=WeaponClass.Swords)return;
         stage=12;
         session.PauseRpc(session.LocalClients[0],true);
@@ -327,28 +327,46 @@ public class Quick : BasePlugin {
     }
     if(stage==10){
         stage=11;
-        if(!crossbow && !p.HasShield) p.ReceivePickupRpc(PickupType.Shield,10,0,0,p.transform.position,0,-1,false);
+        if(!crossbow && !mace && !p.HasShield) p.ReceivePickupRpc(PickupType.Shield,10,0,0,p.transform.position,0,-1,false);
         return;
     }
     stage=10;
     if(p.PlayerData.BeastType==BeastType.Eagle && (!p.CurrentWeapon || p.CurrentWeapon.WeaponClass==WeaponClass.Unarmed))
-        p.ReceivePickupRpc(crossbow?PickupType.Crossbow:PickupType.Sword,123456,0,0,p.transform.position,0,-1,false);
+        p.ReceivePickupRpc(testWeapon,123456,0,0,p.transform.position,0,-1,false);
  }
     [HarmonyPatch(typeof(Player),"PerformBackstabActions"), HarmonyPostfix]
     static void Backstab(Player __instance){
         if(stage==16 && __instance==subject)log.LogInfo("Player backstab actions");
     }
     static bool barca => Array.IndexOf(Environment.GetCommandLineArgs(),"-eagleBarca")>=0;
+    static bool mace => !Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-eagleMace")>=0;
+    static PickupType testWeapon => mace?PickupType.Mace:crossbow?PickupType.Crossbow:PickupType.Sword;
     static bool crossbow => !Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-eagleCrossbow")>=0;
     static bool swapTest;
     static int swapCase;
-    static readonly PickupType[] incoming={PickupType.Sword,PickupType.Spear,PickupType.Sword};
-    static readonly PickupType[] replacement={PickupType.Spear,PickupType.Mace,PickupType.Sword};
+    static Vector3? arrivalFeet;
+    static readonly PickupType[] incoming={PickupType.Sword,PickupType.Spear,PickupType.Sword,PickupType.Mace};
+    static readonly PickupType[] replacement={PickupType.Spear,PickupType.Mace,PickupType.Sword,PickupType.Spear};
     static void SwapTrial(Player p){
         if(Time.time>deadline){stage=14;log.LogError($"Swap timeout case={swapCase} step={step}");return;}
         var type=incoming[swapCase];
         var other=replacement[swapCase];
         int durability=123456+100*swapCase;
+        // Compare to the player at arrival, before a subsequent hit can move them.
+        if(step==2 && !arrivalFeet.HasValue){
+            var recall=typeof(BetterEagle.Plugin).Assembly.GetType("BetterEagle.Recall");
+            var flights=(System.Collections.IEnumerable)AccessTools.Field(recall,"flights").GetValue(null);
+            foreach(var flight in flights)
+                if((bool)AccessTools.Field(flight.GetType(),"Falling").GetValue(flight))arrivalFeet=p.transform.position;
+        }
+        if(type==PickupType.Mace && contact && step>0 && Time.time-started<.9f){
+            var visual=GameObject.Find("Better Eagle return");
+            if(visual){
+                float bottom=float.PositiveInfinity;
+                foreach(var r in visual.GetComponentsInChildren<MeshRenderer>())bottom=Mathf.Min(bottom,r.bounds.min.y);
+                log.LogInfo($"Mace sample t={Time.time-started:F3} y={visual.transform.position.y:F3} bottom={bottom:F3} floor={p.transform.position.y:F3}");
+            }
+        }
         if(Time.time<due)return;
         if(step==0){
             target=null;
@@ -385,10 +403,11 @@ public class Quick : BasePlugin {
             var d=items[i]?.pickupData;
             if(d==null || d.pickupType!=type || d.durability!=durability-1)continue;
             count++;
-            distance=Vector3.Distance(items[i].transform.position,p.transform.position);
-            log.LogInfo($"Landing {swapCase} y={items[i].transform.position.y:F2} feet={p.transform.position.y:F2}");
+            distance=Vector3.Distance(items[i].transform.position,arrivalFeet.Value);
+            log.LogInfo($"Landing {swapCase} y={items[i].transform.position.y:F2} feet={arrivalFeet.Value.y:F2}");
         }
         log.LogInfo($"Swap result {swapCase} held={held?.pickupType}/{held?.durability} ground={type}/{durability-1} copies={count} distance={distance:F2}");
+        arrivalFeet=null;
         if(++swapCase==incoming.Length){stage=14;log.LogInfo("Swap complete");return;}
         step=0;due=Time.time+.4f;
     }

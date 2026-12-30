@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.15")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.16")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -99,6 +99,8 @@ static class Recall
         public Vector3 Offset;
         public bool Embedded, Pulled, Falling;
         public Vector3 Landing;
+        public float ImpactTime, DropTime;
+        public Quaternion RestRotation;
         public readonly HashSet<IntPtr> Seen=new();
     }
 
@@ -266,6 +268,7 @@ static class Recall
             !f.Target.IsPlayerTeam && result.blockedDamageAmount==0 &&
             data.pickupType!=PickupType.Mace && data.pickupType!=PickupType.Club_2H;
         if(f.Embedded) f.Offset=f.Target.transform.InverseTransformPoint(f.Start);
+        else if(f.Due>Time.time)PrepareDrop(f);
         current.Recalled=true;
         flights.Add(f);
         if(!shieldOnly)Skills.Impact(owner,f.Target,result);
@@ -342,6 +345,45 @@ static class Recall
             w.pickupData?.pickupType==PickupType.MainHandDefault || w.TryCast<WeaponPunch>();
     }
 
+    // Only the visual falls. It cannot deal damage or create a second pickup.
+    static void PrepareDrop(Flight f)
+    {
+        f.ImpactTime=Time.time;
+        float floor=f.Owner.transform.position.y;
+        if(Physics.Raycast(f.Start+Vector3.up*.1f,Vector3.down,out RaycastHit hit,12f,
+            f.Owner.groundLayerMask,QueryTriggerInteraction.Ignore))floor=hit.point.y;
+
+        // Lay the largest mesh on its broad face, accounting for off-centre pivots.
+        var root=f.Visual.transform;
+        float largest=0;
+        Vector3 normal=Vector3.up;
+        foreach(var filter in f.Visual.GetComponentsInChildren<MeshFilter>()){
+            var tr=filter.transform;
+            var size=Vector3.Scale(filter.sharedMesh.bounds.size,tr.lossyScale);
+            if(size.sqrMagnitude<=largest)continue;
+            largest=size.sqrMagnitude;
+            float x=Mathf.Abs(size.x),y=Mathf.Abs(size.y),z=Mathf.Abs(size.z);
+            normal=x<=y && x<=z?tr.right:y<=z?tr.up:tr.forward;
+        }
+        if(normal.y<0)normal=-normal;
+        f.RestRotation=Quaternion.FromToRotation(normal,Vector3.up)*f.Rotation;
+        root.rotation=f.RestRotation;
+        float bottom=float.PositiveInfinity;
+        foreach(var r in f.Visual.GetComponentsInChildren<MeshRenderer>())
+            bottom=Mathf.Min(bottom,r.bounds.min.y);
+        root.rotation=f.Rotation;
+        float height=Mathf.Max(0,bottom-floor-.015f);
+        f.DropTime=Mathf.Sqrt(2*height/18f);
+    }
+
+    static void AdvanceDrop(Flight f)
+    {
+        float elapsed=Mathf.Clamp(Mathf.Min(Time.time,f.Due)-f.ImpactTime,0,f.DropTime);
+        var tr=f.Visual.transform;
+        tr.position=f.Start-Vector3.up*(9f*elapsed*elapsed);
+        tr.rotation=Quaternion.Slerp(f.Rotation,f.RestRotation,elapsed/f.DropTime);
+    }
+
     static bool Advance(Flight f)
     {
         var p=f.Owner;
@@ -359,6 +401,7 @@ static class Recall
                 f.Start=f.Target.transform.TransformPoint(f.Offset);
                 f.Visual.transform.position=f.Start;
             }
+            if(!f.Pulled && f.DropTime>0)AdvanceDrop(f);
             if (Time.time<f.Due) return false;
             if(!f.Pulled)
             {
@@ -368,6 +411,12 @@ static class Recall
             }
             Vector3 end=p.MainHandTransform ? p.MainHandTransform.position : p.transform.position+Vector3.up;
             if (f.Duration<=0) f.Duration=Mathf.Clamp(Vector3.Distance(f.Start,end)/Tune.Speed.Value,Tune.Fast.Value,Mathf.Max(Tune.Fast.Value,Tune.Slow.Value));
+            // Compute travel time from the original impact, then lift off where
+            // the weapon actually is, even if the delay ended during its fall.
+            if(f.Frames==0 && f.DropTime>0){
+                f.Start=f.Visual.transform.position;
+                f.Rotation=f.Visual.transform.rotation;
+            }
             float t=Mathf.Clamp01((Time.time-f.Due)/f.Duration);
             float u=t*(0.5f+0.5f*t);
             var arc=Vector3.up*(4*Tune.Arc.Value*u*(1f-u));
