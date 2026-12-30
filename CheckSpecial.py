@@ -11,23 +11,30 @@ if "Special complete" in log:
         for weapon in ("Sword","Spear","Mace","Flail","Axe","GreatSword","Club_2H"):
             assert log.count(f"Swing {weapon} ") >= 2, weapon
         print("PASS controller attack timing captured")
-    else:
-        for weapon,mini,boss in (("Sword",5,9),("Mace",4,8),("Spear",10,20),
-                                  ("Flail",3,6),("Axe",3,5),("GreatSword",4,8),("Club_2H",3,5)):
-            for major,n in ((False,mini),(True,boss)):
+    elif "Grapple tests only" not in log:
+        for weapon,n in (("Sword",6),("Mace",5),("Spear",12),
+                         ("Flail",4),("Axe",3),("GreatSword",5),("Club_2H",3)):
+            for major in (False,True):
                 assert f"Count {weapon} major={major} landed={n} ready=True" in log, (weapon,major)
         assert "Shot 0 CrossbowBolt empowered=False" in log and "Result 0 powered=True" in log
         for i,weapon in enumerate(("Crossbow","CrossbowEmpty"),1):
             assert f"Result {i} powered=False held={weapon} " in log
             assert any(f"post-catch expected={weapon}/" in l and "matched=True" in l for l in log.splitlines())
         print("PASS 14 hit targets, bolt kill and both crossbow returns")
-    for i,powered,earned in ((3,True,False),(4,False,True),(5,True,True)):
-        run=log.split(f"Release {i} grapple=True ready={powered}",1)[1].split(f"Result {i} powered={earned}",1)
-        assert len(run)==2 and run[0].count("Body throw P1")==1, i
-        assert f"Body contact powered={powered}" in run[0], i
-        assert ("Lethal kill charge" in run[0]) == earned, i
+    if "Special complete 3" in log and len(sys.argv)>2:
+        log=Path(sys.argv[2]).read_text(encoding="utf-8-sig",errors="replace")
+        assert "Grapple tests only" in log and "[Error" not in log
+    for i in (3,4,5):
+        run=log.split(f"Release {i} grapple=True ready={i==3}",1)[1].split(f"Result {i} powered=True",1)
+        assert len(run)==2, i
+        assert ("Lethal kill charge empowered=False" in run[0]) == (i!=3), i
+        assert f"BodyDamage {i}" in run[0], i
+        if i!=3:
+            assert any(f"BodyDamage {i}" in line and "dealer=Player" in line and
+                       ("death=True" in line or "exec=True" in line) for line in run[0].splitlines()), i
     assert re.search(r"Result 4 .*body=[1-9]",log)
-    print("PASS grapple consumption and both kinds of kill credit")
+    assert re.search(r"Result 5 .*body=[01] ",log)
+    print("PASS retained charge and both kinds of grapple kill credit")
 elif "Swap complete" in log:
     for i,(old,new) in enumerate([("Sword","Spear"),("Spear","Mace"),("Sword","Sword")]):
         entry=f"Swap result {i} held={new}/{500000+i} ground={old}/{123455+100*i} copies=1 distance="

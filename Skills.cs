@@ -15,8 +15,6 @@ static class Skills
         internal float Progress, BlockStart=-100;
         internal bool CountingHits, Stored, Mini;
         internal Enemy ProgressTarget, Thrown;
-        internal bool EmpoweredBody;
-        internal int ThrowFrame=-1;
         internal readonly HashSet<(IntPtr,ulong)> Credited=new();
         internal PickupType? Expected;
         internal int Durability;
@@ -181,22 +179,10 @@ static class Skills
     static void BeginBody(NetworkAgent __instance)
     {
         var p=__instance.TryCast<Player>();
-        if(!Enabled(p) || !p.grappledAgent)return;
+        if(!Lethal(p) || !p.grappledAgent)return;
         var body=p.grappledAgent.TryCast<Enemy>();
-        if(!body || body.IsPlayerTeam || body.IsThrown)return;
-        var s=Get(p);
-        // A local host runs the sending and receiving halves of this RPC.
-        if(s.Thrown==body && s.ThrowFrame==Time.frameCount)return;
-        s.ThrowFrame=Time.frameCount;
-        s.Thrown=body;
-        s.EmpoweredBody=Charged(p) || (Tune.Persist.On && s.Stored);
-        if(s.EmpoweredBody){
-            s.Stored=false;
-            ReleaseEye(s);
-            s.IgnoreUntil=Time.time+.25f;
-            if(Charged(p))p.AttackEffects.CancelTimedEffect(Effect.PowerThrow);
-        }
-        Plugin.Logger.LogInfo($"Body throw P{p.PlayerIndex+1} empowered={s.EmpoweredBody}");
+        // Track attribution only. The game owns the entire grapple throw.
+        if(body && !body.IsPlayerTeam)Get(p).Thrown=body;
     }
 
     [ThreadStatic] static NetworkAgent collision;
@@ -211,7 +197,7 @@ static class Skills
     [HarmonyPatch(typeof(NetworkHealthObject),"TakeDamage")]
     static class BodyImpact
     {
-        static void Prefix(NetworkHealthObject __instance,ref float __0,DamageEventSource __3,out State __state){
+        static void Prefix(NetworkHealthObject __instance,float __0,DamageEventSource __3,out State __state){
             __state=null;
             if(Secondary || __3==null || __3.isMelee || !__3.DamageDealer || __0<=0)return;
             var p=__3.DamageDealer.TryCast<Player>();
@@ -222,12 +208,10 @@ static class Skills
             var victim=__instance.TryCast<Enemy>();
             if(!victim || victim.IsPlayerTeam || (victim!=body && collision!=body))return;
             __state=s;
-            if(s.EmpoweredBody)__0*=1+Tune.BodyBonus.Factor;
-            Plugin.Logger.LogInfo($"Body contact powered={s.EmpoweredBody} victim={victim.name}");
         }
         static void Postfix(State __state,NetworkHealthObject __instance,DamageEventData __result){
             if(__state!=null && __result!=null)
-                ThrowResult(__state.Player,__instance.TryCast<Enemy>(),__state.EmpoweredBody,__result);
+                ThrowResult(__state.Player,__instance.TryCast<Enemy>(),false,__result);
         }
     }
 
@@ -367,7 +351,7 @@ static class Skills
         }
         if(s.CountingHits){
             var weapon=p.CurrentWeapon?.pickupData?.pickupType??PickupType.MainHandDefault;
-            float required=Tune.RequiredHits(weapon,mini);
+            float required=Tune.RequiredHits(weapon);
             s.Progress+=1f/required;
             Plugin.Logger.LogInfo($"Lethal {type} {weapon} +1/{required} progress={s.Progress:P1}");
             if(s.Progress>=.99999f)p.ApplyPowerThrow(4);

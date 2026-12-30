@@ -8,7 +8,7 @@ namespace BetterEagle;
 
 internal static class Tune
 {
-    static readonly string[] tabs={"Flight","Impact","Charge","Lethal","Silent","Patient","Mini hits","Boss hits"};
+    static readonly string[] tabs={"Flight","Impact","Charge","Lethal","Silent","Patient","Hits"};
     static readonly List<Setting> all=new();
     static ConfigFile config;
     internal sealed class Setting
@@ -44,7 +44,6 @@ internal static class Tune
         Scenery=new(1,"Destructible damage",50,0,200,5,"%"),
         Explosive=new(1,"Allow explosive barrels",1),
         Base=new(1,"Outgoing throw bonus",0,0,25,1,"%"),
-        BodyBonus=new(1,"Empowered body bonus",100,0,150,5,"%"),
         Persist=new(2,"Keep until used",1),
         Seconds=new(2,"Timed duration",4,.5f,30,.5f," s"),
         Show=new(2,"Show ready indicator",1),
@@ -55,9 +54,8 @@ internal static class Tune
         BossPct=new(3,"Boss HP per charge",15,5,100,1,"%"),
         Mini=new(3,"Miniboss charge",1),
         MiniDamage=new(3,"Miniboss damage",20,5,150,5," HP"),
-        MiniHits=new(3,"Miniboss hits",3,1,10,1,""),
         Boss=new(3,"Boss charge",1),
-        ByHits=new(3,"Count hits instead of damage",0),
+        ByHits=new(3,"Count hits instead of damage",1),
         PerWeapon=new(3,"Hits by weapon",1),
         Hits=new(3,"Hits per charge",5,1,15,1,""),
         Damage=new(3,"Damage per charge",40,10,500,5," HP"),
@@ -67,18 +65,17 @@ internal static class Tune
         Cost=new(5,"Extra stamina cost",35,0,100,5,"%"),
         Perfect=new(5,"Require perfect timing",0),
         Window=new(5,"Perfect window",.25f,.05f,1,.05f," s");
-    // The two tables use the same weapon order. Special versions share
+    // Special versions share
     // the timing of their ordinary counterpart unless noted below.
     static readonly string[] groups={"Sword","Spear","Mace","Flail","Axe","Greatsword","Two-handed club","Unarmed","Heavy flail","Other melee"};
-    static readonly Setting[] miniTable=Table(6,new[]{5,10,4,3,3,4,3,6,2,5});
-    static readonly Setting[] bossTable=Table(7,new[]{9,20,8,6,5,8,5,11,4,10});
+    static readonly Setting[] hitTable=Table(6,new[]{6,12,5,4,3,5,3,6,3,5});
     static Setting[] Table(int tab,int[] values){
         var table=new Setting[groups.Length];
         for(int i=0;i<table.Length;i++)table[i]=new Setting(tab,groups[i],values[i],1,40,1,"");
         return table;
     }
-    internal static float RequiredHits(PickupType type,bool mini){
-        if(!PerWeapon.On)return (mini?MiniHits:Hits).Value;
+    internal static float RequiredHits(PickupType type){
+        if(!PerWeapon.On)return Hits.Value;
         int i=type switch{
             PickupType.Sword or PickupType.SwordDefensive or PickupType.FlamingSword or PickupType.CritSword=>0,
             PickupType.Spear or PickupType.SpearDefensive or PickupType.PiercingSpear or PickupType.HookSpear or PickupType.Javelin or PickupType.Javelin_Germania=>1,
@@ -91,7 +88,7 @@ internal static class Tune
             PickupType.Flail_1=>8,
             _=>9
         };
-        return (mini?miniTable:bossTable)[i].Value;
+        return hitTable[i].Value;
     }
     static int page;
     static bool open,dirty;
@@ -107,6 +104,12 @@ internal static class Tune
             foreach(var key in new[]{"Mark on melee backstab","Next attack bonus","Mark lifetime",
                 "Direct throws consume","Show player marker","Mark on empowered hit"})
                 changed|=old.Remove(new ConfigDefinition("Silent",key));
+            changed|=old.Remove(new ConfigDefinition("Impact","Empowered body bonus"));
+            changed|=old.Remove(new ConfigDefinition("Lethal","Miniboss hits"));
+            foreach(var group in groups){
+                changed|=old.Remove(new ConfigDefinition("Mini hits",group));
+                changed|=old.Remove(new ConfigDefinition("Boss hits",group));
+            }
             var previous=new ConfigDefinition("Lethal","Normal weapon kill charge");
             var current=new ConfigDefinition("Lethal",NormalKill.Label);
             if(old.TryGetValue(previous,out var saved)){
@@ -164,7 +167,7 @@ internal static class Tune
     static bool Visible(Setting s){
         if(s.Page!=page)return false;
         if(s==PerWeapon)return ByHits.On;
-        if(s==MiniHits || s==Hits)return ByHits.On && !PerWeapon.On;
+        if(s==Hits)return ByHits.On && !PerWeapon.On;
         if(s==Percent)return !ByHits.On;
         if(s==MiniPct || s==BossPct)return !ByHits.On && Percent.On;
         if(s==MiniDamage || s==Damage)return !ByHits.On && !Percent.On;
@@ -189,7 +192,7 @@ internal static class Tune
         for(int i=0;i<tabs.Length;i++)
         {
             GUI.color=i==page?new Color(1,.79f,.34f):old;
-            if(GUI.Button(new Rect(x+12+62*i,y+40,60,28),tabs[i]))page=i;
+            if(GUI.Button(new Rect(x+12+71*i,y+40,69,28),tabs[i]))page=i;
         }
         GUI.color=old;
         float line=y+76;

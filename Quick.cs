@@ -218,6 +218,7 @@ public class Quick : BasePlugin {
         var flag=System.IO.Path.Combine(Paths.GameRootPath,"batch.flag");
         if(System.IO.File.Exists(flag))variant=int.Parse(System.IO.File.ReadAllText(flag));
         if(crossbow)variant=0;
+        if(variant==26){special=true;probe=true;variant=0;trial=3;log.LogInfo("Grapple tests only");}
         if(variant==25){cadence=true;probe=true;variant=0;}
         if(variant==24){special=true;probe=true;variant=0;}
         if(variant==23){measure=true;variant=0;}
@@ -521,7 +522,7 @@ public class Quick : BasePlugin {
             step=1;due=Time.time+1;return;
         }
         if(step==1){
-            if(trial!=0 && trial!=4)p.ApplyPowerThrow(4);
+            if(trial is 1 or 2 or 3)p.ApplyPowerThrow(4);
             if(target!=body)target.TeleportBody(p.transform.position+forward*3,Quaternion.LookRotation(-forward));
             p.throwAimDirection.Value=forward;
             log.LogInfo($"Release {trial} grapple={p.HasGrappledAgent} ready={p.IsEffectActive(power)}");
