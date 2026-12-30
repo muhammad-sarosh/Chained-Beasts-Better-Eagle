@@ -142,14 +142,35 @@ static class Skills
         p.ApplyPowerThrow(86400f);
     }
 
+    internal static bool Ammo(PickupType type)=>type is PickupType.CrossbowBolt or PickupType.Arrow
+        or PickupType.ArrowPoison or PickupType.ArrowBomb;
+
+    // The game checks PowerThrow inside Launch even for ammunition.
+    [ThreadStatic] static Player shooting;
+    [HarmonyPatch(typeof(Projectile),"Launch"),HarmonyPrefix]
+    static void BeginShot(Unity.Netcode.NetworkObject __5,PickupType __6,out Player __state){
+        __state=shooting;
+        shooting=null;
+        if(!Ammo(__6) || !__5)return;
+        var p=__5.GetComponent<Player>();
+        if(Enabled(p))shooting=p;
+    }
+    [HarmonyPatch(typeof(NetworkAgent),"IsEffectActive"),HarmonyPrefix]
+    static bool ShotEffect(NetworkAgent __instance,Effect __0,ref bool __result){
+        if(__0!=Effect.PowerThrow || shooting is null || __instance!=shooting)return true;
+        __result=false;
+        return false;
+    }
+
     // Consume at the actual weapon launch, even on misses. An impact may
     // grant a fresh charge synchronously, so run before contact callbacks.
     [HarmonyPatch(typeof(Projectile),"Launch"),HarmonyPostfix,HarmonyPriority(Priority.First)]
-    static void Launched(Projectile __instance)
+    static void Launched(Projectile __instance,Player __state)
     {
+        shooting=__state;
         var missile=__instance;
         if(!missile.IsServer || missile.firedByTrap || missile.isReflection ||
-           !missile.throwerAgent || (!(missile.pickupType==PickupType.CrossbowBolt && missile.powerThrow) && !Recall.ArenaObject(missile.pickupType) && (!missile.convertToPickupOnImpact || missile.neverAPickup)))return;
+           !missile.throwerAgent || Ammo(missile.pickupType) || (!Recall.ArenaObject(missile.pickupType) && (!missile.convertToPickupOnImpact || missile.neverAPickup)))return;
         var p=missile.throwerAgent.TryCast<Player>();
         if(!Enabled(p))return;
         var s=Get(p);
@@ -322,7 +343,7 @@ static class Skills
         var p=__3.DamageDealer.TryCast<Player>();
         if(!Enabled(p))return;
         if(Recall.Direct(p,__instance)){
-            __0*=1+Tune.Base.Factor;
+            if(!Recall.AmmoImpact)__0*=1+Tune.Base.Factor;
             return;
         }
         if(__3.isMelee)__state=p;

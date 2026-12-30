@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.11")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.12")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -319,6 +319,7 @@ static class Recall
         [HarmonyPatch(typeof(Projectile),"DealDamage"), HarmonyPostfix]
         static void End(){ Active=null; Victim=null; }
     }
+    internal static bool AmmoImpact=>DirectHit.Active && Skills.Ammo(DirectHit.Active.pickupType);
     internal static bool Direct(Player p,NetworkHealthObject h)=>
         DirectHit.Active && DirectHit.Active.throwerAgent==p && DirectHit.Victim==h;
 

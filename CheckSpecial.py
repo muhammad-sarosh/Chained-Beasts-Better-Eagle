@@ -6,7 +6,19 @@ from pathlib import Path
 path = Path(sys.argv[1] if len(sys.argv)>1 else "Smoke/BepInEx/LogOutput.log")
 log = path.read_text(encoding="utf-8-sig", errors="replace")
 assert "[Error" not in log, "The hidden test reported an error"
-if "Special complete" in log:
+if "Archery complete" in log:
+    assert "Archery complete 6" in log and "restoring unspent charge" not in log
+    for i in (0,1):
+        baseline,charged=[log.split(f"Shot {j} ",1)[1].splitlines()[0] for j in (i,i+2)]
+        assert baseline==charged, (baseline,charged)
+    for i,kind in enumerate(("CrossbowBolt","Arrow","CrossbowBolt","Arrow","Crossbow","Bow")):
+        assert f"Archery start {i} " in log
+        assert f"Shot {i} {kind} empowered={i>=4} " in log, kind
+        assert f"Archery end {i} ready={i in (2,3)} progress=0 " in log, i
+        if i>=4:
+            assert any(f"post-catch expected={kind}/" in line and "matched=True" in line for line in log.splitlines())
+    print("PASS arrows and bolts preserve charge, physical throws spend it and return, no meter gain")
+elif "Special complete" in log:
     if "Cadence complete" in log:
         for weapon in ("Sword","Spear","Mace","Flail","Axe","GreatSword","Club_2H"):
             assert log.count(f"Swing {weapon} ") >= 2, weapon

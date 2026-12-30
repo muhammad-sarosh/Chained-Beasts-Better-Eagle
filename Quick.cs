@@ -218,6 +218,7 @@ public class Quick : BasePlugin {
         var flag=System.IO.Path.Combine(Paths.GameRootPath,"batch.flag");
         if(System.IO.File.Exists(flag))variant=int.Parse(System.IO.File.ReadAllText(flag));
         if(crossbow)variant=0;
+        if(variant==27){archery=true;probe=true;variant=0;}
         if(variant==26){special=true;probe=true;variant=0;trial=3;log.LogInfo("Grapple tests only");}
         if(variant==25){cadence=true;probe=true;variant=0;}
         if(variant==24){special=true;probe=true;variant=0;}
@@ -255,7 +256,7 @@ public class Quick : BasePlugin {
         return;
     }
     if(stage==17){
-        try{if(cadence)Cadence(subject);else if(special)Special(subject);else if(measure)Measure(subject);else Probe(subject);}catch(Exception ex){stage=14;log.LogError(ex);}
+        try{if(archery)Archery(subject);else if(cadence)Cadence(subject);else if(special)Special(subject);else if(measure)Measure(subject);else Probe(subject);}catch(Exception ex){stage=14;log.LogError(ex);}
         return;
     }
     if(stage==16){
@@ -519,6 +520,45 @@ public class Quick : BasePlugin {
             log.LogInfo($"Count {type} major={checkingMajor} landed={n} ready={p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow)}");
         }finally{checkingMini=false;checkingMajor=false;reset.Invoke(null,null);}
         row++;
+    }
+    static bool archery;
+    static void Archery(Player p){
+        if(trial>=6 || Time.time>deadline){log.LogInfo($"Archery complete {trial}");stage=14;return;}
+        if(Time.time<due)return;
+        var power=NetworkAttackEffects.eType.PowerThrow;
+        var type=trial%2==0?PickupType.Crossbow:PickupType.Bow;
+        var skills=typeof(BetterEagle.Plugin).Assembly.GetType("BetterEagle.Skills");
+        if(step==0){
+            target=null;
+            foreach(var e in UnityEngine.Object.FindObjectsOfType<Enemy>())
+                if(e && e.IsSpawned && !e.IsDeadOrDying && !e.IsPlayerTeam && !e.IsInvulnerable){target=e;break;}
+            if(!target)return;
+            if(target.HasShield)target.UnequipShield();
+            AccessTools.Method(skills,"ClearStageCharges").Invoke(null,null);
+            p.ReceivePickupRpc(type,100,0,0,p.transform.position,0,-1,false);
+            step=1;due=Time.time+.7f;return;
+        }
+        if(step==1){
+            if(trial>=2)p.ApplyPowerThrow(4);
+            target.health.Value=200;
+            forward=p.agentModel.transform.forward;forward.y=0;forward=forward.normalized;
+            target.TeleportBody(p.transform.position+forward*3,Quaternion.LookRotation(-forward));
+            p.throwAimDirection.Value=forward;
+            checkingMini=true;
+            log.LogInfo($"Archery start {trial} weapon={p.CurrentWeapon.pickupData.pickupType} ready={p.IsEffectActive(power)}");
+            if(trial>=4)p.ExecuteThrow(p.CurrentWeapon,NetworkAgent.eAttackMode.ThrowWeapon);
+            else Press(p.InputUser.Player.Attack,true);
+            step=2;due=Time.time+.85f;return;
+        }
+        if(step==2){
+            if(trial<4)Press(p.InputUser.Player.Attack,false);
+            step=3;due=Time.time+1.6f;return;
+        }
+        checkingMini=false;
+        var state=AccessTools.Method(skills,"Get").Invoke(null,new object[]{p});
+        var progress=AccessTools.Field(state.GetType(),"Progress").GetValue(state);
+        log.LogInfo($"Archery end {trial} ready={p.IsEffectActive(power)} progress={progress} held={p.CurrentWeapon?.pickupData?.pickupType}");
+        trial++;step=0;
     }
     static bool special,timings;
     static Enemy body;
@@ -810,7 +850,7 @@ public class Quick : BasePlugin {
 
     [HarmonyPatch(typeof(NetworkHealthObject),"TakeDamage"),HarmonyPostfix]
     static void MeleeResult(DamageEventSource __3,DamageEventData __result){
-        if(measure && stage==17 && __3!=null && __3.DamageDealer==subject && __result!=null)log.LogInfo($"Measured {trial} step={step} melee={__3.isMelee} back={__result.isBackstab} amount={__result.damageAmount} blocked={__result.blockedDamageAmount}");
+        if((measure||archery) && stage==17 && __3!=null && __3.DamageDealer==subject && __result!=null)log.LogInfo($"Measured {trial} step={step} melee={__3.isMelee} back={__result.isBackstab} amount={__result.damageAmount} blocked={__result.blockedDamageAmount}");
         if(stage==16 && __3!=null && __3.DamageDealer==subject && __result!=null)
             log.LogInfo($"Live contact melee={__3.isMelee} backstab={__result.isBackstab} kill={__result.killingBlow} damage={__result.damageAmount}");
     }
@@ -818,7 +858,7 @@ public class Quick : BasePlugin {
     [HarmonyPatch(typeof(Projectile),"Launch"), HarmonyPostfix]
     static void Launched(Projectile __instance){
         var proj=__instance;
-        if((measure||special) && stage==17 && proj.throwerAgent==subject && target && !target.IsDead){
+        if((measure||special||archery) && stage==17 && proj.throwerAgent==subject && target && !target.IsDead){
             log.LogInfo($"Shot {trial} {proj.pickupType} empowered={proj.powerThrow} damage={proj.damage} scale={proj.damageScale} charge={proj.throwCharge}");
             proj.transform.position=target.transform.position+Vector3.up;
             proj.HandleTriggerWithAgent(target);return;
