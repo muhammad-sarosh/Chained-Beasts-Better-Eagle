@@ -147,6 +147,21 @@ public class Quick : BasePlugin {
  }
  [HarmonyPatch(typeof(GameManager),"Update"),HarmonyPostfix]
  static void Menu(GameManager __instance){
+    if(stage==14 && Application.isBatchMode){
+        stage=19;
+        next=Time.realtimeSinceStartup+20;
+        Time.timeScale=1;
+        __instance.QuitToMenu(GameManager.eQuitToMenuReason.QUIT_BUTTON);
+        return;
+    }
+    if(stage==19 && Application.isBatchMode){
+        if(__instance.State==GameManager.eState.MENU || Time.realtimeSinceStartup>next){
+            stage=20;
+            log.LogInfo($"Hidden shutdown from {__instance.State}");
+            Application.Quit();
+        }
+        return;
+    }
     if(!Application.isBatchMode && stage<13)Preview.Set(false);
     CheckController();
     Keys();
@@ -169,6 +184,7 @@ public class Quick : BasePlugin {
  [HarmonyPatch(typeof(GameServerLobby),"Update"),HarmonyPostfix]
  static void Lobby(GameServerLobby __instance){
     var g=__instance;
+    if(stage>=14)return;
     if(stage==13 && g.IsServer && g.uiState!=null && g.uiState.connected[0] && !g.uiState.gameStarting && g.uiState.GetState(0)==GameServerLobby.eState.READY && !Wait(1)){
         if(g.uiState.beastIndex[0]!=(int)BeastType.Eagle)return;
         variant=g.uiState.beastVariantIndex[0];
@@ -195,6 +211,9 @@ public class Quick : BasePlugin {
         }
         var flag=System.IO.Path.Combine(Paths.GameRootPath,"batch.flag");
         if(System.IO.File.Exists(flag))variant=int.Parse(System.IO.File.ReadAllText(flag));
+        if(variant==22){swapTest=true;variant=2;}
+        if(variant==21){executionTest=true;variant=0;}
+        if(variant==20){probe=true;variant=0;}
         if(variant>=10){physical=true;variant=(variant-10+1)%3;}
         g.HandleCharacterVariantFocusedRpc(c,(int)BeastType.Eagle,variant);
         g.HandleCharacterVariantSelectedRpc(c,(int)BeastType.Eagle,variant);stage++;return;
@@ -216,6 +235,18 @@ public class Quick : BasePlugin {
  }
  [HarmonyPatch(typeof(GameLevel),"Update"),HarmonyPostfix]
  static void Level(GameLevel __instance){
+    if(stage==21){
+        try{SwapTrial(subject);}catch(Exception ex){stage=14;log.LogError(ex);}
+        return;
+    }
+    if(stage==18){
+        try{ExecutionTrial(subject);}catch(Exception ex){stage=14;log.LogError(ex);}
+        return;
+    }
+    if(stage==17){
+        try{Probe(subject);}catch(Exception ex){stage=14;log.LogError(ex);}
+        return;
+    }
     if(stage==16){
         try{Arena(subject);}catch(Exception ex){stage=14;log.LogError(ex);}
         return;
@@ -238,7 +269,8 @@ public class Quick : BasePlugin {
     log.LogInfo($"Arena {p.PlayerData.BeastType} {p.PlayerData.BeastVariantIndex} {p.CurrentWeapon?.WeaponClass} shield={p.HasShield}");
     if(stage==11){
         if(System.IO.File.Exists(System.IO.Path.Combine(Paths.GameRootPath,"batch.flag"))){
-            subject=p;stage=physical?16:15;deadline=Time.time+50;p.SetInvulnerable(true);Time.timeScale=1.5f;return;
+            if(variant==2)weapons[11]=PickupType.Barrel;
+            subject=p;stage=swapTest?21:executionTest?18:probe?17:physical?16:15;deadline=Time.time+50;p.SetInvulnerable(true);Time.timeScale=1.5f;return;
         }
         var session=NetworkSession.Instance;
         if(!session.CanPause() || !p.HasShield || p.CurrentWeapon?.WeaponClass!=WeaponClass.Swords)return;
@@ -258,6 +290,180 @@ public class Quick : BasePlugin {
     [HarmonyPatch(typeof(Player),"PerformBackstabActions"), HarmonyPostfix]
     static void Backstab(Player __instance){
         if(stage==16 && __instance==subject)log.LogInfo("Player backstab actions");
+    }
+    static bool swapTest;
+    static int swapCase;
+    static readonly PickupType[] incoming={PickupType.Sword,PickupType.Spear,PickupType.Sword};
+    static readonly PickupType[] replacement={PickupType.Spear,PickupType.Mace,PickupType.Sword};
+    static void SwapTrial(Player p){
+        if(Time.time>deadline){stage=14;log.LogError($"Swap timeout case={swapCase} step={step}");return;}
+        var type=incoming[swapCase];
+        var other=replacement[swapCase];
+        int durability=123456+100*swapCase;
+        if(Time.time<due)return;
+        if(step==0){
+            target=null;
+            foreach(var e in UnityEngine.Object.FindObjectsOfType<Enemy>())
+                if(e && e.IsSpawned && !e.IsDeadOrDying && !e.IsPlayerTeam && !e.IsInvulnerable){target=e;break;}
+            if(!target)return;
+            if(target.HasShield)target.UnequipShield();
+            if(p.CurrentWeapon?.pickupData?.pickupType!=type || p.CurrentWeapon?.pickupData?.durability!=durability){
+                p.ReceivePickupRpc(type,durability,0,0,p.transform.position,0,-1,false);
+                due=Time.time+.4f;return;
+            }
+            target.health.Value=100;
+            var delay=AccessTools.Field(panel,"Delay").GetValue(null);
+            AccessTools.Method(delay.GetType(),"Set").Invoke(delay,new object[]{swapCase==1?0f:.65f});
+            var duration=AccessTools.Field(panel,"Fast").GetValue(null);
+            AccessTools.Method(duration.GetType(),"Set").Invoke(duration,new object[]{.5f});
+            p.ApplyPowerThrow(4);
+            p.throwAimDirection.Value=(target.transform.position-p.transform.position).normalized;
+            step=1;contact=false;
+            p.ExecuteThrow(p.CurrentWeapon,NetworkAgent.eAttackMode.ThrowWeapon);
+            return;
+        }
+        if(step==1){
+            if(!contact)return;
+            log.LogInfo($"Swap {swapCase} giving={other} elapsed={Time.time-started:F2}");
+            p.ReceivePickupRpc(other,500000+swapCase,0,0,p.transform.position,0,-1,false);
+            step=2;due=Time.time+1.8f;return;
+        }
+        var held=p.CurrentWeapon?.pickupData;
+        int count=0;
+        float distance=-1;
+        var items=PickupManager.Instance.activePickups;
+        for(int i=0;i<items.Count;i++){
+            var d=items[i]?.pickupData;
+            if(d==null || d.pickupType!=type || d.durability!=durability-1)continue;
+            count++;
+            distance=Vector3.Distance(items[i].transform.position,p.transform.position);
+        }
+        log.LogInfo($"Swap result {swapCase} held={held?.pickupType}/{held?.durability} ground={type}/{durability-1} copies={count} distance={distance:F2}");
+        if(++swapCase==incoming.Length){stage=14;log.LogInfo("Swap complete");return;}
+        step=0;due=Time.time+.4f;
+    }
+    static bool executionTest,executed,waitingForExecution;
+    [HarmonyPatch(typeof(Player),"CompleteExecution"),HarmonyPostfix]
+    static void Finished(Player __instance,Enemy __0){
+        if(stage==18 && __instance==subject && __0==target)executed=true;
+    }
+    static void ExecutionTrial(Player p){
+        if(Time.time>deadline){stage=14;log.LogError($"Execution timeout step={step}");return;}
+        if(Time.time<due)return;
+        var power=NetworkAttackEffects.eType.PowerThrow;
+        if(step==0){
+            target=null;
+            foreach(var e in UnityEngine.Object.FindObjectsOfType<Enemy>()){
+                if(!e || !e.IsSpawned || e.IsDead || e.IsPlayerTeam || e.IsInvulnerable || e.IsReadyForExecution)continue;
+                target=e;
+                if(e.MyEnemyType.ToString().Contains("Boss"))break;
+            }
+            if(!target)return;
+            if(!p.CurrentWeapon || p.CurrentWeapon.pickupData.pickupType!=PickupType.Sword){
+                p.ReceivePickupRpc(PickupType.Sword,123456,0,0,p.transform.position,0,-1,false);
+                due=Time.time+.5f;return;
+            }
+            if(target.HasShield)target.UnequipShield();
+            forward=p.agentModel.transform.forward;
+            target.TeleportBody(p.transform.position+forward*3,Quaternion.LookRotation(forward));
+            target.health.Value=1;
+            p.ApplyPowerThrow(4);
+            p.throwAimDirection.Value=forward;
+            waitingForExecution=false;
+            step=1;due=Time.time+1.6f;
+            p.ExecuteThrow(p.CurrentWeapon,NetworkAgent.eAttackMode.ThrowWeapon);
+            return;
+        }
+        if(step==1){
+            if(!target || !waitingForExecution){step=0;return;}
+            log.LogInfo($"Target alive={!target.IsDead} hp={target.health.Value} canExecute={p.CanExecuteAgent(target)} state={target.IsReadyForExecution} group={target.IsReadyForGroupExecution}");
+            if(target.IsDead){step=0;return;}
+            log.LogInfo($"Execution ready={target.name} charged={p.IsEffectActive(power)}");
+            if(!p.IsEffectActive(power)){log.LogError("Missing early reward");stage=14;return;}
+            // Spend the entitlement without damaging the waiting enemy.
+            var skills=typeof(BetterEagle.Plugin).Assembly.GetType("BetterEagle.Skills");
+            var state=AccessTools.Method(skills,"Get").Invoke(null,new object[]{p});
+            AccessTools.Field(state.GetType(),"Stored").SetValue(state,false);
+            p.AttackEffects.CancelTimedEffect(power);
+            p.TeleportBody(target.transform.position-forward,Quaternion.LookRotation(forward));
+            step=2;due=Time.time+.3f;return;
+        }
+        if(step==2){
+            if(!target){log.LogError("Execution target lost");stage=14;return;}
+            log.LogInfo($"Executing with charged={p.IsEffectActive(power)} canExecute={p.CanExecuteAgent(target)}");
+            step=3;due=Time.time+5;
+            p.ExecuteAgent(target);
+            return;
+        }
+        if(p.IsExecuting)return;
+        log.LogInfo($"Execution result completed={executed} duplicate={p.IsEffectActive(power)}");
+        stage=14;
+    }
+    static bool probe;
+    static int mode;
+    static float priorAngle,travel;
+    static int samples;
+    static void Probe(Player p){
+        if(Time.time>deadline){log.LogError("Probe timeout");stage=14;return;}
+        if(Time.time<due)return;
+        var power=NetworkAttackEffects.eType.PowerThrow;
+        var chosen=(bool[])AccessTools.Field(typeof(BetterEagle.Plugin),"Chosen").GetValue(null);
+        var skills=typeof(BetterEagle.Plugin).Assembly.GetType("BetterEagle.Skills");
+        if(step==0){
+            var session=NetworkSession.Instance;
+            var client=session.LocalClients[0];
+            foreach(bool useMod in new[]{false,true}){
+                chosen[0]=useMod;
+                log.LogInfo($"Progression mod={useMod} beast={p.PlayerData.BeastType} level={session.GetBeastLevel(client,BeastType.Eagle)} unlocked={session.IsBeastVariantUnlocked(client,BeastType.Eagle,0)}/{session.IsBeastVariantUnlocked(client,BeastType.Eagle,1)}/{session.IsBeastVariantUnlocked(client,BeastType.Eagle,2)}");
+            }
+            foreach(var e in UnityEngine.Object.FindObjectsOfType<Enemy>())
+                if(e && !e.IsDead && e.IsSpawned && !e.IsPlayerTeam){target=e;break;}
+            if(!target)return;
+            var hit=new DamageEventData(target,2,false,false);
+            hit.startsExecution=true;
+            var credit=AccessTools.Method(skills,"ThrowResult");
+            credit.Invoke(null,new object[]{p,target,true,hit});
+            bool first=p.IsEffectActive(power);
+            var state=AccessTools.Method(skills,"Get").Invoke(null,new object[]{p});
+            AccessTools.Field(state.GetType(),"Stored").SetValue(state,false);
+            p.AttackEffects.CancelTimedEffect(power);
+            hit.startsExecution=false;
+            hit.killingBlow=true;
+            credit.Invoke(null,new object[]{p,target,true,hit});
+            var finish=skills.GetNestedType("Finish",System.Reflection.BindingFlags.NonPublic);
+            object[] args={p,target,false};
+            AccessTools.Method(finish,"Begin").Invoke(null,args);
+            p.ApplyPowerThrow(4);
+            AccessTools.Method(finish,"End").Invoke(null,new object[]{p,args[2]});
+            log.LogInfo($"Execution probe first={first} suppress={args[2]} duplicate={p.IsEffectActive(power)}");
+            step=1;
+        }
+        if(step==1){
+            chosen[0]=mode==2;
+            AccessTools.Method(skills,"Clear").Invoke(null,null);
+            p.AttackEffects.CancelTimedEffect(power);
+            if(p.CurrentWeapon?.pickupData?.pickupType!=PickupType.Flail)
+                p.ReceivePickupRpc(PickupType.Flail,888,0,0,p.transform.position,0,-1,false);
+            step=2;due=Time.time+.75f;return;
+        }
+        if(step==2){
+            if(mode!=0)p.ApplyPowerThrow(8);
+            log.LogInfo($"Spin start mod={chosen[0]} powered={p.IsEffectActive(power)}");
+            Press(p.InputUser.Player.Throw,true);
+            step=3;started=Time.time;travel=0;samples=0;return;
+        }
+        var flail=p.CurrentWeapon?.TryCast<WeaponFlail>();
+        if(flail && flail.isCharging){
+            var delta=flail.flailHead.transform.position-flail.flailRoot.transform.position;
+            float angle=Mathf.Atan2(delta.z,delta.x)*Mathf.Rad2Deg;
+            if(samples++>0)travel+=Mathf.Abs(Mathf.DeltaAngle(priorAngle,angle));
+            priorAngle=angle;
+        }
+        if(Time.time-started<1.05f)return;
+        log.LogInfo($"Spin mod={chosen[0]} powered={p.IsEffectActive(power)} samples={samples} travel={travel:F0} speed={flail?.rotationSpeed} time={flail?.timeSpentRotating}");
+        Press(p.InputUser.Player.Throw,false);
+        if(++mode==3){stage=14;log.LogInfo("Probe complete");return;}
+        step=1;due=Time.time+2;
     }
     static bool physical;
     static Player subject;
@@ -379,10 +585,20 @@ public class Quick : BasePlugin {
     [HarmonyPatch(typeof(Projectile),"Launch"), HarmonyPostfix]
     static void Launched(Projectile __instance){
         var proj=__instance;
+        if(stage==21 && step==1 && !contact && proj.throwerAgent==subject && target && !target.IsDead){
+            contact=true;started=Time.time;due=started+.2f;
+            proj.transform.position=target.transform.position+Vector3.up;
+            proj.HandleTriggerWithAgent(target);
+            return;
+        }
+        if(stage==18 && step==1 && proj.throwerAgent==subject && target && !target.IsDead){
+            proj.transform.position=target.transform.position+Vector3.up;
+            proj.HandleTriggerWithAgent(target);return;
+        }
         if(stage!=15||!launched||contact||proj.throwerAgent!=subject||proj.pickupType!=weapons[trial])return;
         contact=true;
         log.LogInfo($"Launch {trial} powered={proj.powerThrow} durability={proj.durability}");
-        if(trial==11 && target)target.health.Value=1;
+        if(trial>=11 && target)target.health.Value=1;
         if(trial is 8 or 9){
             proj.throwCharge=1f;
             target.agentModel.transform.rotation=Quaternion.LookRotation(-proj.throwDirection);
@@ -394,19 +610,26 @@ public class Quick : BasePlugin {
     static Type panel=typeof(BetterEagle.Plugin).Assembly.GetType("BetterEagle.Tune");
     [HarmonyPatch(typeof(Projectile),"DealDamage"),HarmonyPrefix]
     static void Controlled(Projectile __instance,ref bool __1,ref bool __4){
+        if((stage==18 || stage==21) && __instance.throwerAgent==subject){__1=true;__4=true;return;}
         if(stage!=15 || !launched || __instance.throwerAgent!=subject)return;
         __1=(trial!=8 && trial!=9); __4=true;
     }
     [HarmonyPatch(typeof(Projectile),"DealDamage"),HarmonyPostfix]
     static void Inspect(Projectile __instance,DamageEventData __result){
+        if(stage==18 && __instance.throwerAgent==subject && __result!=null && __result.hitObject==target && __result.startsExecution)
+            waitingForExecution=true;
         if(stage==13 && __instance.throwerAgent && __instance.throwerAgent.TryCast<Player>())
-            log.LogInfo($"Throw impact t={Time.time:F2} weapon={__instance.pickupType} empowered={__instance.powerThrow} victim={__result?.hitObject?.name} kill={__result?.killingBlow} damage={__result?.damageAmount} blocked={__result?.blockedDamageAmount} kill={__result?.killingBlow}");
+            log.LogInfo($"Throw impact t={Time.time:F2} weapon={__instance.pickupType} empowered={__instance.powerThrow} victim={__result?.hitObject?.name} damage={__result?.damageAmount} blocked={__result?.blockedDamageAmount} kill={__result?.killingBlow}");
         if(stage==15 && __instance.throwerAgent==subject)
             log.LogInfo($"Test impact landed={__result?.HitLanded} damage={__result?.damageAmount} blocked={__result?.blockedDamageAmount} kill={__result?.killingBlow}");
     }
     [HarmonyPatch(typeof(NetworkAgent),"get_IsBlocking"),HarmonyPostfix]
     static void TestGuard(NetworkAgent __instance,ref bool __result){
         if(stage==15 && trial is 8 or 9 && __instance==target)__result=true;
+    }
+    [HarmonyPatch(typeof(NetworkAgent),"get_ShieldCurrentlyActive"),HarmonyPostfix]
+    static void TestRaisedShield(NetworkAgent __instance,ref bool __result){
+        if(stage==15 && trial is 8 or 9 && __instance==target && target.HasShield)__result=true;
     }
     [HarmonyPatch(typeof(NetworkAgent),"WillHitShield"),HarmonyPostfix]
     static void TestShield(NetworkAgent __instance,ref bool __result){
@@ -465,13 +688,14 @@ public class Quick : BasePlugin {
         var type=weapons[trial];
         var w=p.CurrentWeapon;
         if(!launched){
+            if(trial==11 && target && target.IsReadyForExecution)target=null;
             if(trial is 8 or 9)
                 foreach(var e in UnityEngine.Object.FindObjectsOfType<Enemy>())
                     if(e && e.IsSpawned && !e.IsDead && !e.IsInvulnerable && e.health.Value>0 && e.MyEnemyType.ToString().Contains("Defensive")){target=e;break;}
             if(!target || target.IsDead || !target.IsSpawned || target.IsInvulnerable){
                 target=null;
                 foreach(var e in UnityEngine.Object.FindObjectsOfType<Enemy>())
-                    if(e && e.IsSpawned && !e.IsDead && !e.IsInvulnerable && e.health.Value>0){target=e;break;}
+                    if(e && e.IsSpawned && !e.IsDead && !e.IsReadyForExecution && !e.IsInvulnerable && e.health.Value>0){target=e;break;}
                 if(!target)return;
             }
             if(trial==10 && variant!=0)Switch(p,0);
@@ -489,8 +713,8 @@ public class Quick : BasePlugin {
                 }finally{checkingMini=false;}
                 log.LogInfo($"Mini earned={p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow)}");
             }
-            if(trial==11?!p.IsCarryingOverhead:w?.pickupData?.pickupType!=type){
-                p.ReceivePickupRpc(type,trial==11?1:trial is 8 or 9?223456:123456,0,0,p.transform.position,0,-1,false);
+            if(trial>=11?!p.IsCarryingOverhead:w?.pickupData?.pickupType!=type){
+                p.ReceivePickupRpc(type,trial>=11?1:trial is 8 or 9?223456:123456,0,0,p.transform.position,0,-1,false);
                 next=Time.realtimeSinceStartup+0.5f;return;
             }
             if(variant==2 && trial<2){
@@ -565,12 +789,14 @@ public class Quick : BasePlugin {
             }
             launched=true;contact=false;started=Time.time;
             log.LogInfo($"CASE {trial} {type} hp={hp} starting");
-            if(trial==11){Press(p.InputUser.Player.Throw,true);return;}
+            if(trial>=11){wheelReleased=false;Press(p.InputUser.Player.Throw,true);return;}
             p.ExecuteThrow(w,NetworkAgent.eAttackMode.ThrowWeapon);
             return;
         }
-        if(trial==11 && !wheelReleased && Time.time-started>.45f){Press(p.InputUser.Player.Throw,false);wheelReleased=true;}
-        if(Time.time-started<2.4f)return;
+        if(trial>=11 && !wheelReleased && Time.time-started>.45f){Press(p.InputUser.Player.Throw,false);wheelReleased=true;}
+        if(Time.time-started<(trial>=11?7f:2.4f))return;
+        if(trial>=11)InspectEffects(p);
+        if(trial==0)log.LogInfo($"Tuning visible={Cursor.visible} lock={Cursor.lockState}");
         int drops=0;
         var items=PickupManager.Instance.activePickups;
         for(int j=0;j<items.Count;j++){

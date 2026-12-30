@@ -48,20 +48,15 @@ internal static class Tune
         Seconds=new(2,"Timed duration",4,.5f,30,.5f," s"),
         Show=new(2,"Show ready indicator",1),
         Refund=new(3,"Direct kill refund",1),
-        NormalKill=new(3,"Normal weapon kill charge",1),
+        NormalKill=new(3,"Normal throw kill charge",1),
         Mini=new(3,"Miniboss charge",1),
-        MiniDamage=new(3,"Miniboss damage",30,5,150,5," HP"),
+        MiniDamage=new(3,"Miniboss damage",15,5,150,5," HP"),
         MiniHits=new(3,"Miniboss hits",3,1,10,1,""),
         Boss=new(3,"Boss charge",1),
         ByHits=new(3,"Count hits instead of damage",0),
         Hits=new(3,"Hits per charge",5,1,15,1,""),
         Damage=new(3,"Damage per charge",100,10,500,5," HP"),
-        Mark=new(4,"Mark on melee backstab",1),
-        Bonus=new(4,"Next attack bonus",8,0,50,1,"%"),
-        Life=new(4,"Mark lifetime",6,1,20,.5f," s"),
-        ThrowConsumes=new(4,"Direct throws consume",1),
         ThrowBackstab=new(4,"Throw backstab recharge",0),
-        Marker=new(4,"Show player marker",1),
         Shieldless=new(5,"Shieldless charge",1),
         Unknown=new(5,"Allow unidentified attacks",1),
         Cost=new(5,"Extra stamina cost",35,0,100,5,"%"),
@@ -73,6 +68,23 @@ internal static class Tune
     internal static void Bind(ConfigFile cfg)
     {
         config=cfg;
+        // BepInEx retains removed settings on upgrade. Drop only our retired keys.
+        var unused=typeof(ConfigFile).GetProperty("OrphanedEntries",
+            System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+        if(unused?.GetValue(cfg) is Dictionary<ConfigDefinition,string> old){
+            bool changed=false;
+            foreach(var key in new[]{"Mark on melee backstab","Next attack bonus","Mark lifetime",
+                "Direct throws consume","Show player marker","Mark on empowered hit"})
+                changed|=old.Remove(new ConfigDefinition("Silent",key));
+            var previous=new ConfigDefinition("Lethal","Normal weapon kill charge");
+            var current=new ConfigDefinition("Lethal",NormalKill.Label);
+            if(old.TryGetValue(previous,out var saved)){
+                if(!old.ContainsKey(current))old[current]=saved;
+                old.Remove(previous);
+                changed=true;
+            }
+            if(changed)cfg.Save();
+        }
         foreach(var s in all)
         {
             s.Entry=cfg.Bind(tabs[s.Page],s.Label.Replace(" (0 = all)",""),s.Initial,
@@ -89,10 +101,29 @@ internal static class Tune
         dirty=false;
         note="Saved to Beast Manager config.";
     }
+    static bool cursorOwned,previousVisible;
+    static CursorLockMode previousLock;
+    internal static void SyncCursor()
+    {
+        if(open){
+            if(!cursorOwned){
+                previousVisible=Cursor.visible;
+                previousLock=Cursor.lockState;
+                cursorOwned=true;
+            }
+            Cursor.lockState=CursorLockMode.None;
+            Cursor.visible=true;
+        }else if(cursorOwned){
+            Cursor.lockState=previousLock;
+            Cursor.visible=previousVisible;
+            cursorOwned=false;
+        }
+    }
     internal static void Update()
     {
         var k=Keyboard.current;
         if(k!=null && k.f9Key.wasPressedThisFrame)open=!open;
+        SyncCursor();
     }
     static void Changed()
     {
@@ -101,6 +132,7 @@ internal static class Tune
     }
     internal static void Draw()
     {
+        SyncCursor();
         Skills.Draw();
         if(!open)return;
         const float width=520;
@@ -113,7 +145,7 @@ internal static class Tune
         GUI.DrawTexture(area,Texture2D.whiteTexture);
         GUI.color=old;
         GUI.Label(new Rect(x+15,y+9,370,24),"BETTER EAGLE     /     LIVE TUNING");
-        if(GUI.Button(new Rect(x+420,y+6,86,26),"Close  F9"))open=false;
+        if(GUI.Button(new Rect(x+420,y+6,86,26),"Close  F9")){open=false;SyncCursor();}
         for(int i=0;i<tabs.Length;i++)
         {
             GUI.color=i==page?new Color(1,.79f,.34f):old;

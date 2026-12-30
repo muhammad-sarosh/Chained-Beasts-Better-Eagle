@@ -12,10 +12,10 @@ static class Skills
     sealed class State
     {
         internal Player Player;
-        internal NetworkAgent Mark;
-        internal float Until, Progress, BlockStart=-100;
+        internal float Progress, BlockStart=-100;
         internal bool CountingHits, Stored, Mini;
         internal Enemy ProgressTarget;
+        internal readonly HashSet<(IntPtr,ulong)> Credited=new();
         internal PickupType? Expected;
         internal int Durability;
         internal ParticleSystem Root;
@@ -38,7 +38,6 @@ static class Skills
         return s;
     }
     static bool Charged(Player p)=>p.IsEffectActive(Effect.PowerThrow);
-    static bool Marked(State s)=>Tune.Mark.On && s.Mark && !s.Mark.IsDead && s.Until>Time.time;
     internal static void Clear(){
         foreach(var s in players.Values)ReleaseEye(s);
         players.Clear();
@@ -136,7 +135,7 @@ static class Skills
     {
         var missile=__instance;
         if(!missile.IsServer || missile.firedByTrap || missile.isReflection ||
-           !missile.throwerAgent || !missile.convertToPickupOnImpact || missile.neverAPickup)return;
+           !missile.throwerAgent || (!Recall.ArenaObject(missile.pickupType) && (!missile.convertToPickupOnImpact || missile.neverAPickup)))return;
         var p=missile.throwerAgent.TryCast<Player>();
         if(!Enabled(p))return;
         var s=Get(p);
@@ -162,23 +161,36 @@ static class Skills
         Plugin.Logger.LogInfo($"P{__instance.PlayerIndex+1} earned a charge");
     }
 
-    [HarmonyPatch(typeof(Player),"PerformBackstabActions"),HarmonyPostfix]
-    static void MarkBackstab(Player __instance,NetworkAgent __1)
+    static bool Lethal(Player p)=>Enabled(p) && p.PlayerData.BeastVariantIndex==0;
+    static (IntPtr,ulong) Key(Enemy enemy)=>(enemy.Pointer,enemy.NetworkObjectId);
+    internal static void ThrowResult(Player p,Enemy enemy,bool powered,DamageEventData hit)
     {
-        if(Secondary || !Tune.Mark.On || !Enabled(__instance) || __instance.PlayerData.BeastVariantIndex!=1 ||
-            !__1 || __1.IsDead || __1.IsPlayerTeam || Recall.Direct(__instance,__1))return;
-        var s=Get(__instance);
-        s.Mark=__1;
-        s.Until=Time.time+Tune.Life.Value;
-        Plugin.Logger.LogInfo($"Silent mark applied on backstab to {__1.name}");
-    }
-    internal static void ThrowKill(Player p,bool powered)
-    {
-        if(!Enabled(p) || p.PlayerData.BeastVariantIndex!=0 || !(powered?Tune.Refund.On:Tune.NormalKill.On))return;
+        if(!Lethal(p) || !enemy || enemy.IsPlayerTeam ||
+            !(powered?Tune.Refund.On:Tune.NormalKill.On))return;
+        if(!hit.killingBlow && !hit.startsExecution && !enemy.IsReadyForExecution && !enemy.IsReadyForGroupExecution)return;
+        if(!Get(p).Credited.Add(Key(enemy)))return;
         p.ApplyPowerThrow(4);
-        Plugin.Logger.LogInfo($"Lethal kill charge empowered={powered}");
+        Plugin.Logger.LogInfo($"Lethal kill charge empowered={powered} execution={hit.startsExecution} enemy={enemy.name}");
     }
 
+    // Suppress only an additional grant made while finishing an already credited enemy.
+    [HarmonyPatch]
+    static class Finish
+    {
+        [HarmonyPatch(typeof(Player),"CompleteExecution"),HarmonyPrefix]
+        static void Begin(Player __instance,Enemy __0,out bool __state)
+        {
+            __state=Lethal(__instance) && __0 && Get(__instance).Credited.Contains(Key(__0)) &&
+                !Charged(__instance) && !Get(__instance).Stored;
+        }
+        [HarmonyPatch(typeof(Player),"CompleteExecution"),HarmonyPostfix]
+        static void End(Player __instance,bool __state)
+        {
+            if(!__state)return;
+            Get(__instance).Stored=false;
+            if(Charged(__instance))__instance.AttackEffects.CancelTimedEffect(Effect.PowerThrow);
+        }
+    }
     internal static void Impact(Player p,NetworkAgent target,DamageEventData damage)
     {
         if(target && !target.IsPlayerTeam && p.PlayerData.BeastVariantIndex==1 &&
@@ -247,8 +259,6 @@ static class Skills
         }
     }
 
-    // Only the attacker's direct hit may spend their mark. Splash, traps,
-    // extraction and return contacts cannot consume it.
     [HarmonyPatch(typeof(NetworkHealthObject),"TakeDamage"), HarmonyPrefix]
     static void Before(NetworkHealthObject __instance,ref float __0,DamageEventSource __3,out Player __state)
     {
@@ -260,21 +270,20 @@ static class Skills
         if(!thrown && !__3.isMelee)return;
         __state=p;
         if(thrown)__0*=1+Tune.Base.Factor;
-        var s=Get(p);
-        if(Marked(s) && s.Mark==__instance && (!thrown||Tune.ThrowConsumes.On)){
-            Plugin.Logger.LogInfo($"Mark bonus {Tune.Bonus.Value}% on throw={thrown}");
-            __0*=1+Tune.Bonus.Factor;
-        }
     }
 
     [HarmonyPatch(typeof(NetworkHealthObject),"TakeDamage"), HarmonyPostfix]
     static void After(NetworkHealthObject __instance,DamageEventData __result,Player __state)
     {
         var p=__state;
-        if(!p || __result==null || !__result.HitLanded || __result.damageAmount<=0)return;
+        if(!p || __result==null)return;
+        if(!Recall.Direct(p,__instance) && __result.startsExecution && Lethal(p)){
+            var victim=__instance.TryCast<Enemy>();
+            if(victim && !victim.IsPlayerTeam && Get(p).Credited.Add(Key(victim)))p.ApplyPowerThrow(4);
+        }
+        if(!__result.HitLanded || __result.damageAmount<=0)return;
         var s=Get(p);
         bool thrown=Recall.Direct(p,__instance);
-        if(s.Mark==__instance && (!thrown || Tune.ThrowConsumes.On))s.Mark=null;
         if(thrown || p.PlayerData.BeastVariantIndex!=0 || Charged(p) || __result.killingBlow)return;
         var enemy=__instance.TryCast<Enemy>();
         if(!enemy || enemy.IsPlayerTeam)return;
@@ -300,17 +309,6 @@ static class Skills
             int slot=p.PlayerIndex;
             if(Tune.Show.On && (Charged(p) || (Tune.Persist.On && s.Stored)))
                 GUI.Box(new Rect(16,88+slot*31,162,27),$"P{slot+1}   THROW READY");
-            if(!Tune.Marker.On || !Marked(s) || !Camera.main)continue;
-            var pt=Camera.main.WorldToScreenPoint(s.Mark.transform.position+Vector3.up*2.35f);
-            if(pt.z<0)continue;
-            var old=GUI.color;
-            var rect=new Rect(pt.x-56,Screen.height-pt.y-slot*25-38,112,23);
-            GUI.color=new Color(.06f,.04f,.09f,.96f);
-            GUI.DrawTexture(rect,Texture2D.whiteTexture);
-            GUI.color=new Color(1,.85f,.43f);
-            rect.x+=8;
-            GUI.Label(rect,$"P{slot+1}   MARK   {Mathf.CeilToInt(s.Until-Time.time)}s");
-            GUI.color=old;
         }
     }
 }

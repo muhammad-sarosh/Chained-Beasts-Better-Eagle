@@ -23,8 +23,8 @@ if variant == 0:
     assert "Recall Sword kill=True" in flight
 elif variant == 1:
     assert "Player backstab actions" in charge
-    assert "Silent mark applied on backstab" in charge
-    assert "Silent mark applied" not in flight and "Mark bonus" in flight
+    assert "Silent mark applied" not in charge
+    assert "Silent mark applied" not in flight and "Mark bonus" not in flight
     assert "Live contact melee=True" in charge
 elif variant == 2:
     assert "shieldless guard damage=" in charge and "Natural guard health=" in charge

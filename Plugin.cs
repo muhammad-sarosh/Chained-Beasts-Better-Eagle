@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.6")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.7")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -63,6 +63,8 @@ public sealed class Roster : MonoBehaviour
             if (kb[(Key)((int)Key.F5 + i)].wasPressedThisFrame)
                 Plugin.Chosen[i] = !Plugin.Chosen[i];
     }
+
+    void LateUpdate()=>Tune.SyncCursor();
 
     void OnGUI()
     {
@@ -140,6 +142,9 @@ static class Recall
     }
 
     // Arena props, body parts and ammunition retain the native impact lifecycle.
+    internal static bool ArenaObject(PickupType type)=>
+        type is PickupType.Wheel or PickupType.Urn or PickupType.UrnSnake or PickupType.Rock or
+            PickupType.Barrel or PickupType.BarrelExplosive or PickupType.CrowdUrn or PickupType.Chair or PickupType.Stool;
     internal static bool Weapon(PickupType type)=>type is
         PickupType.Sword or PickupType.Spear or PickupType.Mace or PickupType.Axe or PickupType.Flail or
         PickupType.Club_2H or PickupType.GreatSword or PickupType.Dagger or PickupType.Javelin or
@@ -208,9 +213,8 @@ static class Recall
     {
         var p = __instance;
         if(!__3 && p.IsServer && !p.isReflection && !p.firedByTrap && p.throwerAgent &&
-            Weapon(p.pickupType) && __result?.killingBlow==true && __result.hitObject &&
-            __result.hitObject.TryCast<Enemy>() && !__result.hitObject.TryCast<Enemy>().IsPlayerTeam)
-            Skills.ThrowKill(p.throwerAgent.TryCast<Player>(),p.powerThrow);
+            __result!=null && __result.hitObject && (Weapon(p.pickupType) || p.convertToPickupOnImpact || ArenaObject(p.pickupType)))
+            Skills.ThrowResult(p.throwerAgent.TryCast<Player>(),__result.hitObject.TryCast<Enemy>(),p.powerThrow,__result);
         if (__3 || current==null || current.Missile!=p || current.Recalled ||
             __result==null || !__result.hitObject)return;
         var agent=__result.hitObject.TryCast<NetworkAgent>();
