@@ -214,7 +214,7 @@ public class Quick : BasePlugin {
  [HarmonyPatch(typeof(GameServerLobby),"Update"),HarmonyPostfix]
  static void Lobby(GameServerLobby __instance){
     var g=__instance;
-    if(stage>=14)return;
+    if(stage>=14 && stage<40)return;
     if(stage==13 && g.IsServer && g.uiState!=null && g.uiState.connected[0] && !g.uiState.gameStarting && g.uiState.GetState(0)==GameServerLobby.eState.READY && !Wait(1)){
         if(g.uiState.beastIndex[0]!=(int)BeastType.Eagle)return;
         variant=g.uiState.beastVariantIndex[0];
@@ -241,7 +241,21 @@ public class Quick : BasePlugin {
         }
         log.LogInfo($"Picker stage={stage} nav={g.uiState.navBeastIndex[i]} v={g.uiState.navBeastVariantIndex[i]}");
         log.LogInfo($"Preview {page.characterName.GetComponent<TMPro.TMP_Text>().text} columns={page.characterOptions[0].transform.parent.GetComponentsInChildren<UIGameServerLobbyCharacter>().Length} description={page.characterDescription.GetComponent<TMPro.TMP_Text>().text.Replace("\n"," / ")}");
-        if(stage==4 && !((bool)AccessTools.Field(typeof(BetterEagle.Plugin),"Replace").GetValue(null)))g.HandleNavigationRpc(c,(int)eNavigation.Right);
+        bool merged=(bool)AccessTools.Field(typeof(BetterEagle.Plugin),"Replace").GetValue(null);
+        if(stage==4 && !merged){
+            stage=40;
+        }
+        if(stage>=40){
+            var path=new[]{eNavigation.Right,eNavigation.Right,eNavigation.Left,eNavigation.Left,eNavigation.Left,eNavigation.Right,eNavigation.Right};
+            if(stage>40){
+                int expected=new[]{1,0,1,1,2,1,1}[stage-41];
+                bool better=stage==41 || stage==43 || stage==47;
+                bool actual=page.characterName.GetComponent<TMPro.TMP_Text>().text.StartsWith("Better ");
+                if(g.uiState.navBeastIndex[i]!=expected || better!=actual)log.LogError($"Navigation mismatch at {stage}");
+            }
+            if(stage<47){g.HandleNavigationRpc(c,(int)path[stage-40]);stage++;return;}
+            stage=5;
+        }
         if(stage==5)g.HandleNavigationRpc(c,(int)eNavigation.Down);
         if(stage==6)g.HandleNavigationRpc(c,(int)eNavigation.Up);
         if(stage==7)g.HandleNavigationRpc(c,(int)eNavigation.Down);

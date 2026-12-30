@@ -109,7 +109,9 @@ internal static class Picker
             __instance.HandleCharacterVariantFocusedRpc(__0,Eagle,s.navBeastVariantIndex[i]);
             return false;
         }
-        focus[i]=!right;
+        // A local host can enter the RPC again on delivery. Keep the
+        // current column until the native move has actually left Eagle.
+        if(s.navBeastIndex[i]!=Eagle)focus[i]=!right;
         return true;
     }
 
@@ -152,7 +154,7 @@ internal static class Picker
     static readonly string[] skills={
         "Empowered throws return.\nKills empower throws.\nBuild charge with melee hits on bosses and minibosses.",
         "Empowered throws return.\nBackstabs empower throws.",
-        "Empowered throws return.\nBlocks empower throws."
+        "Empowered throws return.\nBlocks empower throws.\nShieldless blocks cost 35% stamina."
     };
     [HarmonyPatch(typeof(Page),"Update"),HarmonyPostfix]
     static void Display(Page __instance){
