@@ -211,6 +211,7 @@ public class Quick : BasePlugin {
         }
         var flag=System.IO.Path.Combine(Paths.GameRootPath,"batch.flag");
         if(System.IO.File.Exists(flag))variant=int.Parse(System.IO.File.ReadAllText(flag));
+        if(crossbow)variant=0;
         if(variant==23){measure=true;variant=0;}
         if(variant==22){swapTest=true;variant=2;}
         if(variant==21){executionTest=true;variant=0;}
@@ -274,24 +275,30 @@ public class Quick : BasePlugin {
             subject=p;stage=swapTest?21:executionTest?18:(probe||measure)?17:physical?16:15;deadline=Time.time+50;p.SetInvulnerable(true);Time.timeScale=measure?3f:1.5f;return;
         }
         var session=NetworkSession.Instance;
-        if(!session.CanPause() || !p.HasShield || p.CurrentWeapon?.WeaponClass!=WeaponClass.Swords)return;
+        if(!session.CanPause())return;
+        if(crossbow){
+            if(p.CurrentWeapon?.pickupData?.pickupType!=PickupType.Crossbow)return;
+            p.ApplyPowerThrow(4);
+            log.LogInfo($"Crossbow equipped powered={p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow)}");
+        }else if(!p.HasShield || p.CurrentWeapon?.WeaponClass!=WeaponClass.Swords)return;
         stage=12;
         session.PauseRpc(session.LocalClients[0],true);
         return;
     }
     if(stage==10){
         stage=11;
-        if(!p.HasShield) p.ReceivePickupRpc(PickupType.Shield,10,0,0,p.transform.position,0,-1,false);
+        if(!crossbow && !p.HasShield) p.ReceivePickupRpc(PickupType.Shield,10,0,0,p.transform.position,0,-1,false);
         return;
     }
     stage=10;
     if(p.PlayerData.BeastType==BeastType.Eagle && (!p.CurrentWeapon || p.CurrentWeapon.WeaponClass==WeaponClass.Unarmed))
-        p.ReceivePickupRpc(PickupType.Sword,123456,0,0,p.transform.position,0,-1,false);
+        p.ReceivePickupRpc(crossbow?PickupType.Crossbow:PickupType.Sword,123456,0,0,p.transform.position,0,-1,false);
  }
     [HarmonyPatch(typeof(Player),"PerformBackstabActions"), HarmonyPostfix]
     static void Backstab(Player __instance){
         if(stage==16 && __instance==subject)log.LogInfo("Player backstab actions");
     }
+    static bool crossbow => !Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-eagleCrossbow")>=0;
     static bool swapTest;
     static int swapCase;
     static readonly PickupType[] incoming={PickupType.Sword,PickupType.Spear,PickupType.Sword};
