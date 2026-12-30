@@ -897,9 +897,15 @@ public class Quick : BasePlugin {
     }
     static bool probe;
     static int mode;
-    static float priorAngle,travel;
+    static float priorAngle,travel,lastTravel,spinSample;
     static int samples;
     static void Probe(Player p){
+        p.RestoreStamina(100);
+        if(Time.frameCount%10==0)
+            foreach(var enemy in UnityEngine.Object.FindObjectsOfType<Enemy>()){
+                var offset=enemy.transform.position-p.transform.position;
+                if(!enemy.IsDead && offset.magnitude<5)enemy.TeleportBody(p.transform.position+offset.normalized*7,Quaternion.identity);
+            }
         if(Time.time>deadline){log.LogError("Probe timeout");stage=14;return;}
         if(Time.time<due)return;
         var power=NetworkAttackEffects.eType.PowerThrow;
@@ -945,6 +951,7 @@ public class Quick : BasePlugin {
             log.LogInfo($"Stage reset active={wasActive}->{p.IsEffectActive(power)} stored={stored} progress={progress.GetValue(state)}");
             step=1;
         }
+        if(step==4){stage=14;log.LogInfo("Probe complete");return;}
         if(step==1){
             chosen[0]=mode==2;
             AccessTools.Method(skills,"Clear").Invoke(null,null);
@@ -954,10 +961,10 @@ public class Quick : BasePlugin {
             step=2;due=Time.time+.75f;return;
         }
         if(step==2){
-            if(mode!=0)p.ApplyPowerThrow(8);
+            if(mode!=0)p.ApplyPowerThrow(12);
             log.LogInfo($"Spin start mod={chosen[0]} powered={p.IsEffectActive(power)}");
             Press(p.InputUser.Player.Throw,true);
-            step=3;started=Time.time;travel=0;samples=0;return;
+            step=3;started=Time.time;travel=lastTravel=0;spinSample=.5f;samples=0;return;
         }
         var flail=p.CurrentWeapon?.TryCast<WeaponFlail>();
         if(flail && flail.isCharging){
@@ -966,10 +973,14 @@ public class Quick : BasePlugin {
             if(samples++>0)travel+=Mathf.Abs(Mathf.DeltaAngle(priorAngle,angle));
             priorAngle=angle;
         }
-        if(Time.time-started<1.05f)return;
+        if(flail && flail.timeSpentRotating>=spinSample){
+            log.LogInfo($"Rate mode={mode} time={spinSample} speed={(travel-lastTravel)*2:F0} timer={flail.rotationTimer} max={flail.maxSpinDuration} active={p.IsEffectActive(power)}");
+            lastTravel=travel;spinSample+=.5f;
+        }
+        if(Time.time-started<10.4f)return;
         log.LogInfo($"Spin mod={chosen[0]} powered={p.IsEffectActive(power)} samples={samples} travel={travel:F0} speed={flail?.rotationSpeed} time={flail?.timeSpentRotating}");
         Press(p.InputUser.Player.Throw,false);
-        if(++mode==3){stage=14;log.LogInfo("Probe complete");return;}
+        if(++mode==3){step=4;due=Time.time+1f;return;}
         step=1;due=Time.time+2;
     }
     static bool physical;

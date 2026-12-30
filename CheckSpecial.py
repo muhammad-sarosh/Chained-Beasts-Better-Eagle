@@ -96,6 +96,16 @@ else:
     assert re.findall(r"Spin start mod=(\w+) powered=(\w+)",log)==[("False","False"),("False","True"),("True","True")]
     spins = re.findall(r"Spin mod=(\w+) powered=(\w+) samples=(\d+) travel=(\d+)",log)
     assert len(spins)==3 and all(int(s[2])>20 for s in spins), spins
-    rates = [int(s[3])/int(s[2]) for s in spins]
-    assert rates[1]>1.2*rates[0] and abs(1-rates[2]/rates[1])<.1, rates
-    print("PASS native flail acceleration and comparable empowered rotation",rates)
+    # Compare angular distance over equal half-second windows, independent of FPS.
+    rows=re.findall(r"Rate mode=(\d+) time=([\d.,]+) speed=(\d+) .*active=(\w+)",log)
+    def speed(mode, start, end):
+        values=[int(rate) for m,t,rate,active in rows if int(m)==mode and start<float(t.replace(",","."))<=end]
+        assert len(values)==round(2*(end-start)), (mode,start,end,values)
+        return sum(values)/len(values)
+    base=speed(0,1,3)
+    powered=speed(1,1,3)
+    early=speed(2,1,3)
+    late=speed(2,8,10)
+    assert powered>base*1.2 and abs(early/powered-1)<.08 and abs(late/base-1)<.08, (base,powered,early,late)
+    assert "launched Flail empowered=True" in log
+    print("PASS normal, empowered, early and late Better Eagle spin speeds",base,powered,early,late)

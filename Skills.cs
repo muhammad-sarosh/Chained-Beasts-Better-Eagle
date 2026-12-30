@@ -13,6 +13,7 @@ static class Skills
     {
         internal Player Player;
         internal float Progress, BlockStart=-100;
+        internal float SpinStart=-1;
         internal bool Stored;
         internal Enemy Thrown;
         internal int GrappleFrame=-10;
@@ -53,7 +54,7 @@ static class Skills
     static void ClearStageCharges()
     {
         foreach(var s in players.Values){
-            s.Stored=false;
+            s.SpinStart=-1; s.Stored=false;
             s.Progress=0;
             s.Thrown=null;
             ReleaseEye(s);
@@ -121,7 +122,7 @@ static class Skills
         if(p.IsDead || !p.IsSpawned || !Tune.Persist.On)
         {
             ReleaseEye(s);
-            s.Stored=false;
+            s.SpinStart=-1; s.Stored=false;
             return;
         }
         if(Charged(p))
@@ -142,6 +143,23 @@ static class Skills
         Plugin.Diagnostics?.LogInfo($"P{p.PlayerIndex+1} restoring unspent charge");
         p.ApplyPowerThrow(86400f);
     }
+
+    // Native Patient Eagle grants eight game seconds on a shield block.
+    const float SpinDuration=8f;
+    [HarmonyPatch(typeof(WeaponFlail),"ChargeUpdate"),HarmonyPrefix]
+    static void Spin(WeaponFlail __instance,out float __state){
+        __state=__instance.rotationSpeed;
+        var p=__instance.holderAgent?.TryCast<Player>();
+        if(!Enabled(p) || !Charged(p))return;
+        var s=Get(p);
+        if(s.SpinStart<0){s.SpinStart=Time.time;Plugin.Diagnostics?.LogInfo("Spin timer started");}
+        float elapsed=Time.time-s.SpinStart;
+        // Native empowered rotation is 1.5 times the normal rate.
+        if(elapsed>=SpinDuration-.5f)
+            __instance.rotationSpeed=__state*Mathf.Lerp(1f,2f/3f,Mathf.InverseLerp(SpinDuration-.5f,SpinDuration,elapsed));
+    }
+    [HarmonyPatch(typeof(WeaponFlail),"ChargeUpdate"),HarmonyPostfix]
+    static void RestoreSpeed(WeaponFlail __instance,float __state)=>__instance.rotationSpeed=__state;
 
     internal static bool Ammo(PickupType type)=>type is PickupType.CrossbowBolt or PickupType.Arrow
         or PickupType.ArrowPoison or PickupType.ArrowBomb;
@@ -196,7 +214,7 @@ static class Skills
             missile.powerThrow=true;
             if(Charged(p))p.AttackEffects.CancelTimedEffect(Effect.PowerThrow);
         }
-        s.Stored=false;
+        s.SpinStart=-1; s.Stored=false;
         ReleaseEye(s);
         s.IgnoreUntil=Time.time+.25f;
         Plugin.Diagnostics?.LogInfo($"P{p.PlayerIndex+1} launched {missile.pickupType} empowered={missile.powerThrow} stored={stored} t={Time.time:F2}");
@@ -320,6 +338,7 @@ static class Skills
         static void End(Player __instance,bool __state)
         {
             if(!__state)return;
+            Get(__instance).SpinStart=-1;
             Get(__instance).Stored=false;
             if(Charged(__instance))__instance.AttackEffects.CancelTimedEffect(Effect.PowerThrow);
         }
