@@ -8,22 +8,22 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.16")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.3.0")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
-    static GameObject Panel;
     internal static bool Replace;
     internal static GameServerLobby Lobby;
     internal static readonly bool[] Chosen = new bool[4];
     internal static BepInEx.Logging.ManualLogSource Logger;
 
+    internal static BepInEx.Logging.ManualLogSource Diagnostics = null;
     public override void Load()
     {
         Logger = Log;
-        Tune.Bind(Config);
         Replace = Config.Bind("Roster", "ReplaceExistingEagle", false,
             "Enable recall on every Eagle and hide the separate lobby choice. Restart after changing.").Value;
+        Tune.Clean(Config);
         new Harmony("chainedbeasts.bettereagle").PatchAll(typeof(Plugin).Assembly);
 
         Log.LogInfo("Recall ready. Replace existing Eagle = " + Replace);
@@ -33,53 +33,14 @@ public sealed class Plugin : BasePlugin
     static void Open(GameServerLobby __instance)
     {
         Lobby = __instance;
-        if (__instance.IsServer && !Panel)
-        {
-            if (!Il2CppInterop.Runtime.Injection.ClassInjector.IsTypeRegisteredInIl2Cpp<Roster>())
-                Il2CppInterop.Runtime.Injection.ClassInjector.RegisterTypeInIl2Cpp<Roster>();
-            Panel=new GameObject("Better Eagle controls");
-            UnityEngine.Object.DontDestroyOnLoad(Panel);
-            Panel.AddComponent<Roster>();
-        }
+        Picker.Open();
         Array.Clear(Chosen, 0, Chosen.Length);
         Recall.Clear();
         Skills.Clear();
     }
 
     [HarmonyPatch(typeof(GameServerLobby), "OnNetworkDespawn"), HarmonyPrefix]
-    static void Close() => Lobby = null;
-}
-
-public sealed class Roster : MonoBehaviour
-{
-    public Roster(IntPtr ptr) : base(ptr) {}
-    void Update()
-    {
-        var lobby = Plugin.Lobby;
-        Tune.Update();
-        var kb = Keyboard.current;
-        if (!lobby || !lobby.IsServer || kb == null) return;
-        for (int i = 0; i < 4; i++)
-            if (kb[(Key)((int)Key.F5 + i)].wasPressedThisFrame)
-                Plugin.Chosen[i] = !Plugin.Chosen[i];
-    }
-
-    void LateUpdate()=>Tune.SyncCursor();
-
-    void OnGUI()
-    {
-        var lobby = Plugin.Lobby;
-        Tune.Draw();
-        if (!lobby || !lobby.IsServer || Plugin.Replace) return;
-        float x = (Screen.width - 600) / 2f;
-        GUI.Box(new Rect(x, 4, 600, 62), "Choose Eagle in Change Beast. Toggle Better Eagle below.   F9  Settings");
-        for (int i = 0; i < 4; i++)
-        {
-            string label = $"P{i+1}  F{i+5}   " + (Plugin.Chosen[i] ? "Better Eagle" : "Eagle");
-            if (GUI.Button(new Rect(x + 4 + 149*i, 30, 145, 30), label))
-                Plugin.Chosen[i] = !Plugin.Chosen[i];
-        }
-    }
+    static void Close() { Picker.Close(); Lobby = null; }
 }
 
 [HarmonyPatch]
@@ -229,7 +190,7 @@ static class Recall
         if(state==null)return;
         if(__instance) __instance.canEmbed=state.CanEmbed;
         if(!state.Recalled){
-            Plugin.Logger.LogInfo("Contact did not qualify for recall. Releasing native drop.");
+            Plugin.Diagnostics?.LogInfo("Contact did not qualify for recall. Releasing native drop.");
             state.Drop?.Invoke();
         }
     }
@@ -246,7 +207,7 @@ static class Recall
         var agent=__result.hitObject.TryCast<NetworkAgent>();
         if(!agent && __result.hitObject.TryCast<Rhino>())agent=current.Agent;
         if(!agent || agent.IsPlayerTeam)return;
-        Plugin.Logger.LogInfo($"Impact {p.pickupType} landed={__result.HitLanded} damage={__result.damageAmount} blocked={__result.blockedDamageAmount} kill={__result.killingBlow}");
+        Plugin.Diagnostics?.LogInfo($"Impact {p.pickupType} landed={__result.HitLanded} damage={__result.damageAmount} blocked={__result.blockedDamageAmount} kill={__result.killingBlow}");
         if(__result.damageAmount<=0 && __result.blockedDamageAmount<=0 && !__result.killingBlow)return;
         StartFlight(p,agent,__result);
     }
@@ -272,8 +233,8 @@ static class Recall
         current.Recalled=true;
         flights.Add(f);
         if(!shieldOnly)Skills.Impact(owner,f.Target,result);
-        else Plugin.Logger.LogInfo("Shield recall");
-        Plugin.Logger.LogInfo($"Recall {data.pickupType} kill={killed} durability={data.durability} meshes={visual.transform.childCount} hold={Tune.Delay.Value}");
+        else Plugin.Diagnostics?.LogInfo("Shield recall");
+        Plugin.Diagnostics?.LogInfo($"Recall {data.pickupType} kill={killed} durability={data.durability} meshes={visual.transform.childCount} hold={Tune.Delay.Value}");
     }
 
     // Damage uses a swept capsule so a fast return cannot skip thin objects.
@@ -289,7 +250,7 @@ static class Recall
         {
             var result=target.TakeDamage(amount,scenery?amount:0,f.Kind,src,false,false,false,false,false);
             if(!scenery)Skills.RecallCredit(f.Owner,target,result);
-            Plugin.Logger.LogInfo($"Return contact {target.name} for {result?.damageAmount}");
+            Plugin.Diagnostics?.LogInfo($"Return contact {target.name} for {result?.damageAmount}");
         }
         finally{Skills.Secondary=old;}
     }
@@ -427,7 +388,7 @@ static class Recall
             tr.rotation=Quaternion.AngleAxis(360f*Tune.Spin.Value*u,Vector3.up)*f.Rotation;
             f.Frames++;
             if (t<1f) return false;
-            Plugin.Logger.LogInfo($"Catch {d.pickupType} frames={f.Frames} distance={Vector3.Distance(f.Start,end):F1} seconds={f.Duration:F2}");
+            Plugin.Diagnostics?.LogInfo($"Catch {d.pickupType} frames={f.Frames} distance={Vector3.Distance(f.Start,end):F1} seconds={f.Duration:F2}");
             if (Empty(p))
             {
                 p.ReceivePickupRpc(d.pickupType,d.durability,d.specialDurability,d.modelIndex,end,
@@ -445,10 +406,10 @@ static class Recall
             f.Landing.y=floor+.10f;
             f.Due=Time.time;
             f.Duration=Mathf.Clamp(Mathf.Sqrt(2f*Mathf.Max(0,end.y-f.Landing.y)/18f),.12f,.55f);
-            Plugin.Logger.LogInfo($"Divert {d.pickupType} y={end.y:F2} floor={floor:F2}");
+            Plugin.Diagnostics?.LogInfo($"Divert {d.pickupType} y={end.y:F2} floor={floor:F2}");
             return false;
         }
-        Plugin.Logger.LogInfo($"Ground return {d.pickupType}");
+        Plugin.Diagnostics?.LogInfo($"Ground return {d.pickupType}");
         if (PickupManager.InstanceExists)
             PickupManager.Instance.SpawnPickup(f.Visual.transform.position,Quaternion.identity,d.pickupType,
                 d.durability,d.specialDurability,default,d.modelIndex,Vector3.zero,Vector3.zero,

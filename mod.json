@@ -3,9 +3,9 @@
   "gameBuild": 27542405,
   "id": "chainedbeasts.bettereagle",
   "name": "Better Eagle",
-  "version": "0.2.16",
-  "scope": "host",
-  "description": "Host selects Better Eagle per slot. Empowered hits recall weapons. F9 opens live tuning. All three Eagle variants supported.",
+  "version": "0.3.0",
+  "scope": "everyone",
+  "description": "Choose Better Eagle in Change Beast or replace Eagle in settings. All three variants share Eagle progression and recall empowered weapons on hit.",
   "configs": [
     "chainedbeasts.bettereagle.cfg"
   ]

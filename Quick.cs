@@ -91,6 +91,7 @@ public class Quick : BasePlugin {
  public override void Load(){
     if (!System.IO.File.Exists(System.IO.Path.Combine(Paths.GameRootPath,"quick-test.flag"))) return;
     log=Log;
+    AccessTools.Field(typeof(BetterEagle.Plugin),"Diagnostics").SetValue(null,AccessTools.Field(typeof(BetterEagle.Plugin),"Logger").GetValue(null));
     if(Application.isBatchMode)Application.targetFrameRate=90;
     else {Application.runInBackground=true; Preview.Set(false); AddComponent<Banner>();}
     new Harmony("local.eagletest").PatchAll(typeof(Quick));
@@ -222,15 +223,39 @@ public class Quick : BasePlugin {
         g.HandleGameStart();
         return;
     }
-    if(stage==6 && g.uiState!=null && !Wait(4)){log.LogInfo($"Ready={g.uiState.allReady} starting={g.uiState.gameStarting}");if(!g.uiState.gameStarting && g.uiState.GetState(0)==GameServerLobby.eState.READY){stage=7;g.HandleGameStart();}return;}
-    if(stage<2||stage>=6||!NetworkSession.InstanceExists||g.uiState==null||Wait(0.65f))return;
+    if(stage==6 && Array.IndexOf(Environment.GetCommandLineArgs(),"-rosterTest")<0 && g.uiState!=null && !Wait(4)){log.LogInfo($"Ready={g.uiState.allReady} starting={g.uiState.gameStarting}");if(!g.uiState.gameStarting && g.uiState.GetState(0)==GameServerLobby.eState.READY){stage=7;g.HandleGameStart();}return;}
+    if(stage<2||(stage>=6 && Array.IndexOf(Environment.GetCommandLineArgs(),"-rosterTest")<0)||!NetworkSession.InstanceExists||g.uiState==null||Wait(0.65f))return;
     var locals=NetworkSession.Instance.LocalClients;
     if(locals.Cast<Il2CppSystem.Collections.Generic.ICollection<ClientIdentifier>>().Count==0){ NetworkManagerEx.Instance.Transport.AddLocalClient((InputDevice)Preferred() ?? Keyboard.current);next+=2;return;}
     var c=locals[0];int i=(int)c.PlayerIndex;
     if(i!=0||!g.uiState.connected[i])return;
     var st=g.uiState.GetState(i);
     log.LogInfo($"Lobby {stage} {st} {g.uiState.beastIndex[i]}");
+    if(Array.IndexOf(Environment.GetCommandLineArgs(),"-eagleLobby")>=0){stage=31;Preview.Set(true);return;}
     if(stage==2){g.HandleNavigationCharacterSelectRpc(c);stage++;return;}
+    if(stage>=3 && Array.IndexOf(Environment.GetCommandLineArgs(),"-rosterTest")>=0){
+        var page=g.ui.pages[0];
+        if(stage==3){
+            foreach(var opt in page.characterOptions)log.LogInfo($"Picker {opt.beastType} {opt.transform.localPosition} {opt.transform.parent.name} {opt.transform.Cast<RectTransform>().rect}");
+            g.HandleCharacterVariantFocusedRpc(c,1,0);next+=2;
+        }
+        log.LogInfo($"Picker stage={stage} nav={g.uiState.navBeastIndex[i]} v={g.uiState.navBeastVariantIndex[i]}");
+        log.LogInfo($"Preview {page.characterName.GetComponent<TMPro.TMP_Text>().text} columns={page.characterOptions[0].transform.parent.GetComponentsInChildren<UIGameServerLobbyCharacter>().Length} description={page.characterDescription.GetComponent<TMPro.TMP_Text>().text.Replace("\n"," / ")}");
+        if(stage==4 && !((bool)AccessTools.Field(typeof(BetterEagle.Plugin),"Replace").GetValue(null)))g.HandleNavigationRpc(c,(int)eNavigation.Right);
+        if(stage==5)g.HandleNavigationRpc(c,(int)eNavigation.Down);
+        if(stage==6)g.HandleNavigationRpc(c,(int)eNavigation.Up);
+        if(stage==7)g.HandleNavigationRpc(c,(int)eNavigation.Down);
+        if(stage==8)g.HandleNavigationRpc(c,(int)eNavigation.Down);
+        if(stage==9){
+            var button=page.GetNavigationBeastPage(1,2).Cast<UIGameServerLobbyCharacterVariant>();
+            log.LogInfo($"Test button={button.GetComponentInParent<UIGameServerLobbyCharacter>().name} v={button.beastVariantIndex}");
+            button.HandleSelectedInternal(c);
+        }
+        if(stage==10)log.LogInfo($"Confirmed {st} {g.uiState.beastVariantIndex[i]}");
+        log.LogInfo($"Choice={((bool[])AccessTools.Field(typeof(BetterEagle.Plugin),"Chosen").GetValue(null))[0]} text={page.characterName.GetComponent<TMPro.TMP_Text>()?.text}");
+        if(stage==10){stage=31;Application.Quit();}else stage++;
+        return;
+    }
     if(stage==3&&st==GameServerLobby.eState.CHARACTER_NAVIGATE){
         for(int v=0;v<3;v++){
             string term=StringManager.GetBeastSkillName(BeastType.Eagle,v);
@@ -264,7 +289,7 @@ public class Quick : BasePlugin {
  }
  [HarmonyPatch(typeof(GameLobby),"Update"),HarmonyPostfix]
  static void Hall(GameLobby __instance){
-    if(stage<4||stage>=10||Wait(2))return;
+    if(Array.IndexOf(Environment.GetCommandLineArgs(),"-rosterTest")>=0||stage<4||stage>=10||Wait(2))return;
     var g=__instance;
     log.LogInfo($"Hall {g.ActiveSceneState} {g.PreBattleState.Value} {g.readyState}");
     var p=UnityEngine.Object.FindObjectOfType<Player>();
@@ -1240,12 +1265,7 @@ public class Quick : BasePlugin {
             if(trial==6 && p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow))
                 p.AttackEffects.CancelTimedEffect(NetworkAttackEffects.eType.PowerThrow);
             if(trial!=6 && trial<10 && (trial>=2 || variant!=2))p.ApplyPowerThrow(2f);
-            if(trial==0){
-                AccessTools.Field(panel,"page").SetValue(null,1);
-                AccessTools.Field(panel,"open").SetValue(null,true);
-            }
             if(trial==1){
-                AccessTools.Field(panel,"open").SetValue(null,false);
                 var duration=AccessTools.Field(panel,"Delay").GetValue(null);
                 AccessTools.Method(duration.GetType(),"Set").Invoke(duration,new object[]{0.2f});
             }
@@ -1276,7 +1296,6 @@ public class Quick : BasePlugin {
         }
         if(trial is 8 or 9)log.LogInfo($"Shield after={target.HasShield}");
         log.LogInfo($"RESULT {trial} {type} held={w?.pickupData?.pickupType} durability={w?.pickupData?.durability} contact={contact} hp={(target?target.health.Value:-1)} drops={drops}");
-        if(trial==0)ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(Paths.GameRootPath,"impact-panel.png"));
         log.LogInfo($"Charge after trial {trial} = {p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow)}");
         trial++;launched=false;next=Time.realtimeSinceStartup+0.6f;
     }

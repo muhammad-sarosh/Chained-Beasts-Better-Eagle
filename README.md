@@ -1,22 +1,22 @@
-# Better Eagle 0.2.16
+# Better Eagle 0.3.0
 
-Import BetterEagle-0.2.16.zip in Beast Manager for Chained Beasts build 27542405. The host runs the mod. Online play is unverified.
+Import BetterEagle-0.3.0.zip in Beast Manager for Chained Beasts build 27542405. This is a pre-release. For multiplayer testing, install the same version and use the same setting on every machine. Online play is unverified.
 
-## Controls
+## Choosing an Eagle
 
-Select an Eagle variant in Change Beast. The host uses F5 through F8 to choose Better Eagle for players 1 through 4. The lobby selection is an overlay. Both choices use the same Eagle identity and native selection screen. XP, level and variant unlocks stay shared, including on first install and in replacement mode. Set ReplaceExistingEagle in the Beast Manager config to enable every Eagle after a restart.
+Open Change Beast. Better Eagle appears immediately to the right of Eagle and shares its XP, level and unlocks. Both use the original portraits. Look for Better at the start of the variant name.
 
-Press F9 in the lobby or arena to open tuning. Opening the panel unlocks and shows the pointer. Closing it restores the previous cursor state. Pause first to adjust values without attacking. Sliders and toggles update live. An effect already in progress keeps its assigned duration. Save writes BepInEx/config/chainedbeasts.bettereagle.cfg. Revert all restores the last saved values. Reset this tab loads defaults into the preview.
+The only setting is ReplaceExistingEagle in BepInEx/config/chainedbeasts.bettereagle.cfg. It defaults to false. Set it to true and restart the game to use Better Eagle in the original Eagle slot. Upgrading removes old tuning keys and uses the tested combat defaults.
 
-- Flight adjusts hold time, speed, minimum and maximum travel times, arc and spin. Loose weapons fall during the impact delay. Embedded weapons stay attached. Short delays can start recall mid-fall, and a zero delay starts it immediately.
-- Impact adjusts extraction, return contacts, obstacles and the optional outgoing bonus. Extraction defaults to 5% of the original impact damage and each return hit to 20%. Positive damage rounds to the nearest integer with a minimum of 1. Set a percentage to zero to disable it. Direct hits on teammates during return are excluded. Explosions still follow game rules.
-- Charge controls persistence, timed duration and the ready indicator. Only one charge is stored. The overhead indicator shows when the next throw is empowered. An empowered hit that damages or breaks an enemy shield qualifies for recall even when the target loses no health. Launching spends the charge even on a miss. Patient needs another qualifying block before the next empowered throw. Guards while already charged do not spend extra stamina.
-- Lethal uses player battle events for kill credit by default. Extraction and return kills also qualify. A kill that the game never attributes to you may not count. An enemy entering execution gives the reward immediately. Finishing that enemy cannot grant a second charge. Turn off Use game kill credit under F9 > Lethal to restore the earlier source-specific system and its separate switches for normal throws and empowered refunds. Firing a bow or crossbow leaves a stored charge intact. Crossbow bolt kills still qualify for Lethal kill credit. Physically throwing the bow or crossbow spends a charge and can trigger recall. Throwing a grappled enemy deals normal damage and preserves any stored charge. Lethal earns a charge if the thrown enemy dies or kills another enemy on impact. Only empowered weapons return. Props such as wheels, barrels and urns use game physics and never spawn a return model.
-- Minibosses and major bosses use the same melee hit counts by default. Adjust them under F9 > Hits. Sword requires 6 hits, spear 12, mace 5, flail 4, axe 3, greatsword 5 and two-handed club 3. These shared values replace the two old hit tables. Each Lethal player shares one charge meter across all bosses and minibosses in the stage. Switching weapons or targets preserves the fraction earned. With Hits by weapon off, all weapons use a single target of 5 hits by default. Turn off Count hits instead of damage under F9 > Lethal for fixed damage (20 miniboss, 40 boss) or Scale by max HP (25% miniboss, 15% boss, rounded up). Only melee hits advance these counters. Ordinary enemies do not advance or reset this meter. Earning a charge resets it. Stage completion clears charges and progress. If you equip another weapon during recall, the returning weapon drops at your feet.
-- Silent earns a charge from melee backstabs. The optional throw backstab recharge remains disabled by default.
-- Patient can earn a charge by holding block against frontal enemy attacks without a shield. Health damage still applies. The default additional cost is 35% of maximum stamina. Perfect timing is optional. By default, blockable frontal attacks with no identified attacker also qualify. Disable Allow unidentified attacks under Patient to require a known enemy. Known friendly hits are excluded.
+Empowered weapons fly back on hit. If you pick up another weapon first, the returning weapon drops at your feet. Normal throws and props do not return. Shooting a bow or throwing a grappled enemy preserves your charge.
+
+- Better Lethal Eagle earns charges from kills and repeated melee hits on bosses and minibosses. The meter preserves progress when changing weapons or targets. A victim entering execution grants credit once.
+- Better Silent Eagle earns charges from melee backstabs.
+- Better Patient Eagle earns charges from blocks. Shieldless blocks still cost health and extra stamina.
 
 ## Local testing
+
+Test.ps1 -RosterTest exercises the picker in the hidden isolated copy. Test.ps1 -Lobby opens the isolated lobby for manual selection. The test harness is excluded from the ZIP.
 
 Build.ps1 compiles the plugin and validates the package through the sibling Beast Manager engine. Test.ps1 targets the isolated Smoke copy on monitor 2. It restarts that copy and loads Patient Eagle with sword and shield, then pauses. Quick.dll requires quick-test.flag, blocks the Steam WriteFile method during testing and is excluded from the package. Unity may still access normal local data.
 

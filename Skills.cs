@@ -115,7 +115,7 @@ static class Skills
         var s=Get(p);
         if(s.Expected.HasValue){
             var held=p.CurrentWeapon?.pickupData;
-            Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} post-catch expected={s.Expected}/{s.Durability} held={held?.pickupType}/{held?.durability} matched={held?.pickupType==s.Expected && held?.durability==s.Durability}");
+            Plugin.Diagnostics?.LogInfo($"P{p.PlayerIndex+1} post-catch expected={s.Expected}/{s.Durability} held={held?.pickupType}/{held?.durability} matched={held?.pickupType==s.Expected && held?.durability==s.Durability}");
             s.Expected=null;
         }
         if(p.IsDead || !p.IsSpawned || !Tune.Persist.On)
@@ -131,7 +131,7 @@ static class Skills
             {
                 s.Stored=true;
                 float remaining=p.GetEffectDuration(Effect.PowerThrow);
-                Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} charge stored remaining={remaining}");
+                Plugin.Diagnostics?.LogInfo($"P{p.PlayerIndex+1} charge stored remaining={remaining}");
                 // Some native beast triggers start the timer without calling ApplyPowerThrow.
                 if(remaining<3600f)p.ApplyPowerThrow(86400f);
             }
@@ -139,7 +139,7 @@ static class Skills
         }
         if(!s.Stored || Time.time<s.RetryAt)return;
         s.RetryAt=Time.time+.25f;
-        Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} restoring unspent charge");
+        Plugin.Diagnostics?.LogInfo($"P{p.PlayerIndex+1} restoring unspent charge");
         p.ApplyPowerThrow(86400f);
     }
 
@@ -199,7 +199,7 @@ static class Skills
         s.Stored=false;
         ReleaseEye(s);
         s.IgnoreUntil=Time.time+.25f;
-        Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} launched {missile.pickupType} empowered={missile.powerThrow} stored={stored} t={Time.time:F2}");
+        Plugin.Diagnostics?.LogInfo($"P{p.PlayerIndex+1} launched {missile.pickupType} empowered={missile.powerThrow} stored={stored} t={Time.time:F2}");
     }
 
     [HarmonyPatch(typeof(Player),"ApplyPowerThrow"), HarmonyPostfix]
@@ -209,7 +209,7 @@ static class Skills
         var s=Get(__instance);
         s.Stored=true;
         s.RetryAt=0;
-        Plugin.Logger.LogInfo($"P{__instance.PlayerIndex+1} earned a charge");
+        Plugin.Diagnostics?.LogInfo($"P{__instance.PlayerIndex+1} earned a charge");
     }
 
     [HarmonyPatch(typeof(NetworkAgent),"LaunchGrappledAgentRPC"),HarmonyPrefix]
@@ -269,7 +269,7 @@ static class Skills
             try{Secondary=false;p.ApplyPowerThrow(4);}
             finally{Secondary=previous;}
         }
-        Plugin.Logger.LogInfo($"Lethal credit P{p.PlayerIndex+1} source={source} execution={hit.startsExecution} enemy={enemy.name}");
+        Plugin.Diagnostics?.LogInfo($"Lethal credit P{p.PlayerIndex+1} source={source} execution={hit.startsExecution} enemy={enemy.name}");
     }
 
     [HarmonyPatch(typeof(Player),"OnBattleEventActor"),HarmonyPostfix]
@@ -303,7 +303,7 @@ static class Skills
         if(!hit.killingBlow && !hit.startsExecution)return;
         if(!Get(p).Credited.Add(Key(enemy)))return;
         p.ApplyPowerThrow(4);
-        Plugin.Logger.LogInfo($"Lethal kill charge empowered={powered} execution={hit.startsExecution} enemy={enemy.name}");
+        Plugin.Diagnostics?.LogInfo($"Lethal kill charge empowered={powered} execution={hit.startsExecution} enemy={enemy.name}");
     }
 
     // Suppress only an additional grant made while finishing an already credited enemy.
@@ -350,7 +350,7 @@ static class Skills
             if(!Enabled(p) || p.PlayerData.BeastVariantIndex!=2 || p.HasShield ||
                p.IsDead || !p.agentModel)return;
             bool pressed=p.BlockDown || (p.InputUser!=null && p.InputUser.Player.Block.IsPressed());
-            Plugin.Logger.LogInfo($"Patient hit t={Time.time:F2} guard={pressed} charged={Charged(p)} stamina={p.Stamina:F1} source={__3.GetIl2CppType().Name}");
+            Plugin.Diagnostics?.LogInfo($"Patient hit t={Time.time:F2} guard={pressed} charged={Charged(p)} stamina={p.Stamina:F1} source={__3.GetIl2CppType().Name}");
             if(!pressed || Charged(p))return;
             var attack=__3.TryCast<DamageEventSourceDirectionalAttack>();
             if(attack==null)return;
@@ -361,7 +361,7 @@ static class Skills
                 var projectile=source.GetComponent<Projectile>();
                 if(!dealer && projectile)dealer=projectile.throwerAgent;
             }
-            Plugin.Logger.LogInfo($"Guard source={source?.name} dealer={dealer?.name} unblockable={attack.isUnblockable} ally={dealer?.IsPlayerTeam} melee={attack.isMelee}");
+            Plugin.Diagnostics?.LogInfo($"Guard source={source?.name} dealer={dealer?.name} unblockable={attack.isUnblockable} ally={dealer?.IsPlayerTeam} melee={attack.isMelee}");
             if(attack.isUnblockable || (dealer ? dealer.IsPlayerTeam : !Tune.Unknown.On))return;
             var incoming=attack.attackOrigin-p.transform.position;
             if(!dealer && attack.attackDirection.sqrMagnitude>.0001f)incoming=-attack.attackDirection;
@@ -369,7 +369,7 @@ static class Skills
             if(incoming.sqrMagnitude<.0001f){incoming=-attack.attackDirection;incoming.y=0;}
             var facing=p.agentModel.transform.forward;
             facing.y=0;
-            Plugin.Logger.LogInfo($"Guard angle={Vector3.Angle(facing,incoming):F1} limit={p.BlockAngle*.5f}");
+            Plugin.Diagnostics?.LogInfo($"Guard angle={Vector3.Angle(facing,incoming):F1} limit={p.BlockAngle*.5f}");
             if(incoming.sqrMagnitude<.0001f || Vector3.Angle(facing,incoming)>p.BlockAngle*.5f)return;
             if(Tune.Perfect.On && Time.time-Get(p).BlockStart>Tune.Window.Value)return;
             __state=p;
@@ -383,12 +383,12 @@ static class Skills
                (__result.damageAmount<=0 && __result.blockedDamageAmount<=0) || Charged(p))return;
             float cost=p.StaminaMax*Tune.Cost.Factor;
             if(p.Stamina<cost){
-                Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} shieldless guard requires {cost:F1} stamina");
+                Plugin.Diagnostics?.LogInfo($"P{p.PlayerIndex+1} shieldless guard requires {cost:F1} stamina");
                 return;
             }
             if(cost>0)p.ConsumeStamina(cost,false,0);
             p.ApplyPowerThrow(4);
-            Plugin.Logger.LogInfo($"P{p.PlayerIndex+1} shieldless guard damage={__result.damageAmount} cost={cost:F1} active={Charged(p)}");
+            Plugin.Diagnostics?.LogInfo($"P{p.PlayerIndex+1} shieldless guard damage={__result.damageAmount} cost={cost:F1} active={Charged(p)}");
         }
     }
 
@@ -438,26 +438,15 @@ static class Skills
             var weapon=p.CurrentWeapon?.pickupData?.pickupType??PickupType.MainHandDefault;
             float required=Tune.RequiredHits(weapon);
             s.Progress+=1f/required;
-            Plugin.Logger.LogInfo($"Lethal {type} {weapon} +1/{required} progress={s.Progress:P1}");
+            Plugin.Diagnostics?.LogInfo($"Lethal {type} {weapon} +1/{required} progress={s.Progress:P1}");
         }else{
             float threshold=mini?Tune.MiniDamage.Value:Tune.Damage.Value;
             if(Tune.Percent.On)
                 threshold=Mathf.Max(1,Mathf.CeilToInt(enemy.MaxHealth*(mini?Tune.MiniPct.Value:Tune.BossPct.Value)/100f));
             s.Progress+=__result.damageAmount/threshold;
-            Plugin.Logger.LogInfo($"Lethal {type} progress={s.Progress*threshold:0.##}/{threshold} max={enemy.MaxHealth}");
+            Plugin.Diagnostics?.LogInfo($"Lethal {type} progress={s.Progress*threshold:0.##}/{threshold} max={enemy.MaxHealth}");
         }
         if(s.Progress>=.99999f)p.ApplyPowerThrow(4);
     }
 
-    internal static void Draw()
-    {
-        foreach(var s in players.Values)
-        {
-            var p=s.Player;
-            if(!p || !p.IsSpawned || p.IsDead || !Enabled(p))continue;
-            int slot=p.PlayerIndex;
-            if(Tune.Show.On && (Charged(p) || (Tune.Persist.On && s.Stored)))
-                GUI.Box(new Rect(16,88+slot*31,162,27),$"P{slot+1}   THROW READY");
-        }
-    }
 }
