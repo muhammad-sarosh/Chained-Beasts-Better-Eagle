@@ -6,7 +6,29 @@ from pathlib import Path
 path = Path(sys.argv[1] if len(sys.argv)>1 else "Smoke/BepInEx/LogOutput.log")
 log = path.read_text(encoding="utf-8-sig", errors="replace")
 assert "[Error" not in log, "The hidden test reported an error"
-if "Swap complete" in log:
+if "Special complete" in log:
+    if "Cadence complete" in log:
+        for weapon in ("Sword","Spear","Mace","Flail","Axe","GreatSword","Club_2H"):
+            assert log.count(f"Swing {weapon} ") >= 2, weapon
+        print("PASS controller attack timing captured")
+    else:
+        for weapon,mini,boss in (("Sword",5,9),("Mace",4,8),("Spear",10,20),
+                                  ("Flail",3,6),("Axe",3,5),("GreatSword",4,8),("Club_2H",3,5)):
+            for major,n in ((False,mini),(True,boss)):
+                assert f"Count {weapon} major={major} landed={n} ready=True" in log, (weapon,major)
+        assert "Shot 0 CrossbowBolt empowered=False" in log and "Result 0 powered=True" in log
+        for i,weapon in enumerate(("Crossbow","CrossbowEmpty"),1):
+            assert f"Result {i} powered=False held={weapon} " in log
+            assert any(f"post-catch expected={weapon}/" in l and "matched=True" in l for l in log.splitlines())
+        print("PASS 14 hit targets, bolt kill and both crossbow returns")
+    for i,powered,earned in ((3,True,False),(4,False,True),(5,True,True)):
+        run=log.split(f"Release {i} grapple=True ready={powered}",1)[1].split(f"Result {i} powered={earned}",1)
+        assert len(run)==2 and run[0].count("Body throw P1")==1, i
+        assert f"Body contact powered={powered}" in run[0], i
+        assert ("Lethal kill charge" in run[0]) == earned, i
+    assert re.search(r"Result 4 .*body=[1-9]",log)
+    print("PASS grapple consumption and both kinds of kill credit")
+elif "Swap complete" in log:
     for i,(old,new) in enumerate([("Sword","Spear"),("Spear","Mace"),("Sword","Sword")]):
         entry=f"Swap result {i} held={new}/{500000+i} ground={old}/{123455+100*i} copies=1 distance="
         distance=float(log.split(entry,1)[1].splitlines()[0].replace(",","."))

@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.8")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.2.9")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -134,6 +134,19 @@ static class Recall
                 piece.AddComponent<MeshRenderer>().sharedMaterials = source.sharedMaterials;
                 count++;
             }
+            if(count==0 && (p.pickupType==PickupType.Crossbow || p.pickupType==PickupType.CrossbowEmpty)){
+                foreach(var r in p.GetComponentsInChildren<SkinnedMeshRenderer>(true)){
+                    if(!r.enabled || !r.gameObject.activeInHierarchy || !r.sharedMesh)continue;
+                    var piece=new GameObject("Crossbow");
+                    piece.transform.SetParent(root.transform,false);
+                    piece.transform.position=r.transform.position;
+                    piece.transform.rotation=r.transform.rotation;
+                    piece.transform.localScale=r.transform.lossyScale;
+                    piece.AddComponent<MeshFilter>().sharedMesh=r.sharedMesh;
+                    piece.AddComponent<MeshRenderer>().sharedMaterials=r.sharedMaterials;
+                    count++;
+                }
+            }
             if (count>0) return root;
             Plugin.Logger.LogWarning($"No active mesh for {p.pickupType}");
         }
@@ -214,7 +227,7 @@ static class Recall
     {
         var p = __instance;
         if(!__3 && p.IsServer && !p.isReflection && !p.firedByTrap && p.throwerAgent &&
-            __result!=null && __result.hitObject && (Weapon(p.pickupType) || p.convertToPickupOnImpact || ArenaObject(p.pickupType)))
+            __result!=null && __result.hitObject && (p.pickupType==PickupType.CrossbowBolt || Weapon(p.pickupType) || p.convertToPickupOnImpact || ArenaObject(p.pickupType)))
             Skills.ThrowResult(p.throwerAgent.TryCast<Player>(),__result.hitObject.TryCast<Enemy>(),p.powerThrow,__result);
         if (__3 || current==null || current.Missile!=p || current.Recalled ||
             __result==null || !__result.hitObject)return;
