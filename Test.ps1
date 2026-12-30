@@ -1,4 +1,4 @@
-param([switch]$MountCheck,[switch]$Barca,[switch]$Grab,[switch]$Credit,[switch]$Archery,[switch]$Bodies,[switch]$Cadence,[switch]$Special,[switch]$Crossbow,[switch]$Damage,[switch]$Swap,[switch]$Execution,[switch]$Probe,[switch]$Batch,[switch]$Loop,[ValidateRange(0,2)][int]$Variant=2)
+param([switch]$Mace,[switch]$MountCheck,[switch]$Barca,[switch]$Grab,[switch]$Credit,[switch]$Archery,[switch]$Bodies,[switch]$Cadence,[switch]$Special,[switch]$Crossbow,[switch]$Damage,[switch]$Swap,[switch]$Execution,[switch]$Probe,[switch]$Batch,[switch]$Loop,[ValidateRange(0,2)][int]$Variant=2)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $root=$PSScriptRoot
