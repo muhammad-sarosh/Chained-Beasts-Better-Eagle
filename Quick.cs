@@ -449,10 +449,49 @@ public class Quick : BasePlugin {
             tap=Time.time+.045f;
         }
     }
+    static bool sharedChecked;
+    static void CheckShared(Player p){
+        Enemy first=null,second=null;
+        foreach(var e in UnityEngine.Object.FindObjectsOfType<Enemy>()){
+            if(!e || !e.IsSpawned || e.IsDeadOrDying || e.IsInvulnerable || e.IsPlayerTeam)continue;
+            if(!first)first=e;else{second=e;break;}
+        }
+        if(!second)return;
+        var skills=typeof(BetterEagle.Plugin).Assembly.GetType("BetterEagle.Skills");
+        var reset=AccessTools.Method(skills,"ClearStageCharges");
+        var state=AccessTools.Method(skills,"Get").Invoke(null,new object[]{p});
+        float Progress()=>(float)AccessTools.Field(state.GetType(),"Progress").GetValue(state);
+        void Strike(Enemy e,bool major,bool eligible=true){
+            target=e;checkingMini=eligible;checkingMajor=major;
+            if(e.HasShield)e.UnequipShield();
+            e.health.Value=200;
+            var src=new DamageEventSourceDirectionalAttack(p.NetworkObject,true,p.transform.position,Vector3.forward,Vector3.forward,true,true);
+            e.TakeDamage(2,0,DamageType.Slash,src,false,false,false,false,false);
+        }
+        try{
+            reset.Invoke(null,null);
+            Strike(first,false);Strike(first,false);Strike(first,false);
+            Strike(second,false,false);
+            float before=Progress();
+            Strike(second,false);
+            float after=Progress();
+            Strike(first,true);
+            bool earned=p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow);
+            reset.Invoke(null,null);
+            Strike(second,true);
+            float partial=Progress();
+            reset.Invoke(null,null);
+            log.LogInfo($"Shared mace before={before:F2} switched={after:F2} earned={earned} partial={partial:F2} reset={Progress():F2}");
+            sharedChecked=true;
+        }finally{checkingMini=false;checkingMajor=false;reset.Invoke(null,null);}
+    }
     static int row;
     static bool checkingMajor;
     static void CheckCounts(Player p){
         if(Time.time<due)return;
+        if(row==4 && !sharedChecked){
+            CheckShared(p);return;
+        }
         if(row==14){row++;deadline=Time.time+50;log.LogInfo("Count checks complete");return;}
         var type=sampleTypes[row/2];
         if(p.CurrentWeapon?.pickupData?.pickupType!=type){

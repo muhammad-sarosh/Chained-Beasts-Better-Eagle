@@ -12,6 +12,8 @@ if "Special complete" in log:
             assert log.count(f"Swing {weapon} ") >= 2, weapon
         print("PASS controller attack timing captured")
     elif "Grapple tests only" not in log:
+        assert "Shared mace before=0.60 switched=0.80 earned=True partial=0.20 reset=0.00" in log.replace(",","."), "Shared progress or stage reset failed"
+        print("PASS shared progress across two enemies, both tiers and stage reset")
         for weapon,n in (("Sword",6),("Mace",5),("Spear",12),
                          ("Flail",4),("Axe",3),("GreatSword",5),("Club_2H",3)):
             for major in (False,True):

@@ -13,8 +13,8 @@ static class Skills
     {
         internal Player Player;
         internal float Progress, BlockStart=-100;
-        internal bool CountingHits, Stored, Mini;
-        internal Enemy ProgressTarget, Thrown;
+        internal bool Stored;
+        internal Enemy Thrown;
         internal readonly HashSet<(IntPtr,ulong)> Credited=new();
         internal PickupType? Expected;
         internal int Durability;
@@ -346,23 +346,21 @@ static class Skills
         bool major=type.ToString().StartsWith("BigBoss_",StringComparison.Ordinal) || type==EnemyType.Emperor;
         bool mini=!major && type.ToString().Contains("Boss");
         if(!(major?Tune.Boss.On:mini && Tune.Mini.On))return;
-        if(s.CountingHits!=Tune.ByHits.On || s.Mini!=mini || s.ProgressTarget!=enemy){
-            s.CountingHits=Tune.ByHits.On;s.Progress=0;s.Mini=mini;s.ProgressTarget=enemy;
-        }
-        if(s.CountingHits){
+        // Each eligible hit adds its share to this player's stage-wide charge.
+        // Normalize damage too, since different enemies may have different thresholds.
+        if(Tune.ByHits.On){
             var weapon=p.CurrentWeapon?.pickupData?.pickupType??PickupType.MainHandDefault;
             float required=Tune.RequiredHits(weapon);
             s.Progress+=1f/required;
             Plugin.Logger.LogInfo($"Lethal {type} {weapon} +1/{required} progress={s.Progress:P1}");
-            if(s.Progress>=.99999f)p.ApplyPowerThrow(4);
-            return;
+        }else{
+            float threshold=mini?Tune.MiniDamage.Value:Tune.Damage.Value;
+            if(Tune.Percent.On)
+                threshold=Mathf.Max(1,Mathf.CeilToInt(enemy.MaxHealth*(mini?Tune.MiniPct.Value:Tune.BossPct.Value)/100f));
+            s.Progress+=__result.damageAmount/threshold;
+            Plugin.Logger.LogInfo($"Lethal {type} progress={s.Progress*threshold:0.##}/{threshold} max={enemy.MaxHealth}");
         }
-        s.Progress+=__result.damageAmount;
-        float threshold=mini?Tune.MiniDamage.Value:Tune.Damage.Value;
-        if(!s.CountingHits && Tune.Percent.On)
-            threshold=Mathf.Max(1,Mathf.CeilToInt(enemy.MaxHealth*(mini?Tune.MiniPct.Value:Tune.BossPct.Value)/100f));
-        Plugin.Logger.LogInfo($"Lethal {type} progress={s.Progress}/{threshold} max={enemy.MaxHealth}");
-        if(s.Progress>=threshold)p.ApplyPowerThrow(4);
+        if(s.Progress>=.99999f)p.ApplyPowerThrow(4);
     }
 
     internal static void Draw()
