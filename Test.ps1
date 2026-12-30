@@ -1,4 +1,4 @@
-param([switch]$Swap,[switch]$Execution,[switch]$Probe,[switch]$Batch,[switch]$Loop,[ValidateRange(0,2)][int]$Variant=2)
+param([switch]$Damage,[switch]$Swap,[switch]$Execution,[switch]$Probe,[switch]$Batch,[switch]$Loop,[ValidateRange(0,2)][int]$Variant=2)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $root=$PSScriptRoot
@@ -9,10 +9,10 @@ python -B Package.py --deploy-test
 if($LASTEXITCODE){throw 'deployment failed'}
 
 Copy-Item work\Quick.dll Smoke\BepInEx\plugins\Quick.dll -Force
-if($Swap){Set-Content Smoke\batch.flag 22} elseif($Execution){Set-Content Smoke\batch.flag 21} elseif($Probe){Set-Content Smoke\batch.flag 20} elseif($Loop){Set-Content Smoke\batch.flag ($Variant+10)} elseif($Batch){Set-Content Smoke\batch.flag $Variant} elseif(Test-Path Smoke\batch.flag){Remove-Item -LiteralPath Smoke\batch.flag}
+if($Damage){Set-Content Smoke\batch.flag 23} elseif($Swap){Set-Content Smoke\batch.flag 22} elseif($Execution){Set-Content Smoke\batch.flag 21} elseif($Probe){Set-Content Smoke\batch.flag 20} elseif($Loop){Set-Content Smoke\batch.flag ($Variant+10)} elseif($Batch){Set-Content Smoke\batch.flag $Variant} elseif(Test-Path Smoke\batch.flag){Remove-Item -LiteralPath Smoke\batch.flag}
 Set-Content Smoke\quick-test.flag 'Isolated testing'
 $env:SteamAppId=$env:SteamGameId='3569420'
 $options='-monitor 2 -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -logFile player.log'
-if($Batch -or $Loop -or $Probe -or $Execution -or $Swap){$options="-batchmode -noaudio $options"}
+if($Damage -or $Batch -or $Loop -or $Probe -or $Execution -or $Swap){$options="-batchmode -noaudio $options"}
 $proc=Start-Process -FilePath "$root\Smoke\ChainedBeasts.exe" -WorkingDirectory "$root\Smoke" -WindowStyle Hidden -ArgumentList $options -PassThru
 Write-Output "Isolated game PID $($proc.Id)"
