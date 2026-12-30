@@ -183,9 +183,31 @@ public class Quick : BasePlugin {
     }
     if(stage>1||__instance.State!=GameManager.eState.MENU||Wait(2))return;
     if(stage++==1){
+        if(barca){
+            var opts=SROptions.Current;
+            opts.forceStartingDay=GladiatorConsts.GetDaysPerAct(EnemyAct.Carthage_0);
+            opts.enemyAct=EnemyAct.Carthage_0;
+            opts.forceBossType=EnemyType.BigBoss_Rhino;
+            log.LogInfo($"Barca day={opts.ForceStartingDay} act={opts.ForceAct} boss={opts.ForceBossType}");
+        }
         if(Application.isBatchMode)pad=InputSystem.AddDevice("Gamepad","ArenaPad",null).Cast<Gamepad>();
         __instance.HostLocalServer();
     }
+ }
+ [HarmonyPatch(typeof(RunDataManager),"StartNewRunRpc"),HarmonyPrefix]
+ static void BarcaStart(ref int __6,ref int __7){
+    if(!barca)return;
+    __6=GladiatorConsts.GetDaysPerAct(EnemyAct.Carthage_0);
+    __7=0;
+ }
+ [HarmonyPatch(typeof(RunDataManager),"StartNewRunRpc"),HarmonyPostfix]
+ static void BarcaRun(RunDataManager __instance){
+    if(!barca)return;
+    int last=GladiatorConsts.GetDaysPerAct(EnemyAct.Carthage_0)-1;
+    log.LogInfo($"Barca run completed={__instance.completedLevels} last={last}");
+    __instance.completedLevels=last;
+    __instance.runStartCompletedLevels=last;
+    log.LogInfo($"Barca scene {GladiatorConsts.GetNextArenaLevelSceneName()}");
  }
  [HarmonyPatch(typeof(GameServerLobby),"Update"),HarmonyPostfix]
  static void Lobby(GameServerLobby __instance){
@@ -280,6 +302,10 @@ public class Quick : BasePlugin {
     if(stage>=12||!__instance.IsReady||Wait(1))return;
     var p=UnityEngine.Object.FindObjectOfType<Player>();
     if(!p||p.PlayerData==null)return;
+    if(barca){
+        log.LogInfo($"Completed levels={NetworkSession.Instance.runDataManager.CompletedLevels} rhinos={UnityEngine.Object.FindObjectsOfType<Rhino>().Length}");
+        foreach(var e in UnityEngine.Object.FindObjectsOfType<Enemy>())log.LogInfo($"Boss check {e.MyEnemyType}");
+    }
     log.LogInfo($"Arena {p.PlayerData.BeastType} {p.PlayerData.BeastVariantIndex} {p.CurrentWeapon?.WeaponClass} shield={p.HasShield}");
     if(stage==11){
         if(System.IO.File.Exists(System.IO.Path.Combine(Paths.GameRootPath,"batch.flag"))){
@@ -310,6 +336,7 @@ public class Quick : BasePlugin {
     static void Backstab(Player __instance){
         if(stage==16 && __instance==subject)log.LogInfo("Player backstab actions");
     }
+    static bool barca => !Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-eagleBarca")>=0;
     static bool crossbow => !Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-eagleCrossbow")>=0;
     static bool swapTest;
     static int swapCase;

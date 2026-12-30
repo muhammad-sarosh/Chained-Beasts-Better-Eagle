@@ -1,4 +1,4 @@
-param([switch]$Grab,[switch]$Credit,[switch]$Archery,[switch]$Bodies,[switch]$Cadence,[switch]$Special,[switch]$Crossbow,[switch]$Damage,[switch]$Swap,[switch]$Execution,[switch]$Probe,[switch]$Batch,[switch]$Loop,[ValidateRange(0,2)][int]$Variant=2)
+param([switch]$Barca,[switch]$Grab,[switch]$Credit,[switch]$Archery,[switch]$Bodies,[switch]$Cadence,[switch]$Special,[switch]$Crossbow,[switch]$Damage,[switch]$Swap,[switch]$Execution,[switch]$Probe,[switch]$Batch,[switch]$Loop,[ValidateRange(0,2)][int]$Variant=2)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $root=$PSScriptRoot
@@ -14,6 +14,7 @@ Set-Content Smoke\quick-test.flag 'Isolated testing'
 $env:SteamAppId=$env:SteamGameId='3569420'
 $options='-monitor 2 -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -logFile player.log'
 if($Grab -or $Credit -or $Archery -or $Bodies -or $Cadence -or $Special -or $Damage -or $Batch -or $Loop -or $Probe -or $Execution -or $Swap){$options="-batchmode -noaudio $options"}
-if($Crossbow){$options+=" -eagleCrossbow"}
+if($Barca){$options+=" -eagleBarca"}
+if($Crossbow -or $Barca){$options+=" -eagleCrossbow"}
 $proc=Start-Process -FilePath "$root\Smoke\ChainedBeasts.exe" -WorkingDirectory "$root\Smoke" -WindowStyle Hidden -ArgumentList $options -PassThru
 Write-Output "Isolated game PID $($proc.Id)"
