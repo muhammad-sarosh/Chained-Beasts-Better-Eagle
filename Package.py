@@ -39,3 +39,20 @@ if "--deploy-test" in sys.argv:
     lib.apply()
     assert (game / dll).read_bytes() == files[dll]
     print("Deployment, disable and re-enable passed")
+
+if "--standalone" in sys.argv:
+    from hashlib import sha256
+    loader = root.parent / "Chained Beasts Mod Manager" / "loader.zip"
+    assert sha256(loader.read_bytes()).hexdigest() == loader.with_suffix(".sha256").read_text().strip()
+    with ZipFile(loader) as base:
+        for flavor in ("Standalone", "With-BepInEx"):
+            out = archive.with_name(f"{archive.stem}-{flavor}.zip")
+            entries = base.namelist() if flavor == "With-BepInEx" else []
+            with ZipFile(out, "w", ZIP_DEFLATED, compresslevel=3) as z:
+                for entry in entries:
+                    z.writestr(entry, base.read(entry))
+                z.writestr(dll, files[dll])
+            with ZipFile(out) as z:
+                assert z.namelist() == entries + [dll] and z.testzip() is None
+                assert z.read(dll) == files[dll]
+                print("Verified", out.name)

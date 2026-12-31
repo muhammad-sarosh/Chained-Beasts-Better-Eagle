@@ -1,6 +1,6 @@
-# Better Eagle 0.3.4
+# Better Eagle 0.3.5
 
-Import BetterEagle-0.3.4.zip in Beast Manager for Chained Beasts build 27542405. This is a pre-release. For multiplayer testing, install the same version and use the same setting on every machine. Online play is unverified.
+Import BetterEagle-0.3.5.zip in Beast Manager for Chained Beasts build 27542405. This is a pre-release. For multiplayer testing, install the same version on every machine. Each player can choose their own roster setting. Online play is unverified.
 
 ## Choosing an Eagle
 
@@ -8,7 +8,7 @@ Open Change Beast. Better Eagle appears immediately to the right of Eagle and sh
 
 The only setting is ReplaceExistingEagle in BepInEx/config/chainedbeasts.bettereagle.cfg. It defaults to false. Set it to true and restart the game to use Better Eagle in the original Eagle slot. Upgrading removes old tuning keys and uses the tested combat defaults.
 
-Empowered weapons fly back on hit. If you pick up another weapon first, the returning weapon drops at your feet. Normal throws and props do not return. Empowered flail spins slow to normal speed over the last half-second of a three-second window starting with the first spin per charge. The throw stays empowered. Shooting a bow or throwing a grappled enemy preserves your charge.
+Empowered weapons fly back on hit. If you pick up another weapon first, the returning weapon drops at your feet. The blue throw trail follows the returning weapon until it reaches you. A catch plays the pickup sound once. A diverted weapon lands without that cue. Normal throws and props do not return. Empowered flail spins slow to normal speed over the last half-second of a three-second window starting with the first spin per charge. The throw stays empowered. Shooting a bow or throwing a grappled enemy preserves your charge.
 
 - Better Lethal Eagle earns charges from kills and repeated melee hits on bosses and minibosses. The meter preserves progress when changing weapons or targets. A victim entering execution grants credit once.
 - Better Silent Eagle earns charges from melee backstabs.
@@ -29,7 +29,7 @@ Test.ps1 -Barca starts at the first boss with debug day snapshots disabled. Whil
 Test.ps1 -Barca -Mace starts the boss test with a mace for checking the fall and return. Test.ps1 -Crossbow starts a paused Lethal Eagle run with an empowered crossbow throw ready. In the isolated manual arena, press F1 for Lethal, F2 for Silent or F3 for Patient. The top bar shows the selected variant. Changing variants clears stored charges and boss progress while keeping equipment. Returning to the lobby and readying an Eagle starts another test run. These shortcuts and the extra pickup and embed logs belong to Quick.dll only.
 
 Test.ps1 -Credit tests a credited burn and a controlled recall hit on live enemies. Test.ps1 -Probe compares the native and modified flail charge, reads Eagle unlocks for both lobby choices and exercises repeat execution credit with simulated damage events. Test.ps1 -Execution runs a live execution after a controlled thrown hit and clears the first charge to simulate spending it. Check either run with python -B CheckSpecial.py. Hidden tests exit after completion. Use only one isolated session at a time and keep Steam running.
-Test.ps1 -Swap checks pickups during the impact delay and return flight, including another weapon of the same type. Run python -B CheckSpecial.py to verify hand and ground durability, count and distance.
+Test.ps1 -Swap simulates separate client and host roster settings in a single process and checks pickups during the impact delay and return flight, including another weapon of the same type. Run python -B CheckSpecial.py to verify hand and ground durability, count and distance.
 
 Test.ps1 -Damage runs a hidden Lethal Eagle weapon survey. In Smoke/BepInEx/LogOutput.log, Sample records equipped weapons and base damage. Even trials request a basic attack where supported and a normal throw. Odd trials request an empowered throw. Shot records the projectile's actual power state. Measured records damage events on live targets. Check for blocks, backstabs and extra contacts before comparing results. Missing events are unmeasured, not zero damage.
 

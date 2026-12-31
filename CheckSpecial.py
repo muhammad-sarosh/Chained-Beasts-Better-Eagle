@@ -57,7 +57,7 @@ elif "Special complete" in log:
     for i in (3,4,5):
         run=log.split(f"Release {i} grapple=True ready={i==3}",1)[1].split(f"Result {i} powered=True",1)
         assert len(run)==2, i
-        assert run[0].count("Lethal kill charge empowered=False")+run[0].count("Lethal credit P1")==int(i!=3), i
+        assert run[0].count("Lethal credit P1")==int(i!=3), i
         assert f"BodyDamage {i}" in run[0], i
         if i!=3:
             assert any(f"BodyDamage {i}" in line and "dealer=Player" in line and
@@ -66,6 +66,8 @@ elif "Special complete" in log:
     assert re.search(r"Result 5 .*body=[01] ",log)
     print("PASS retained charge and both kinds of grapple kill credit")
 elif "Swap complete" in log:
+    assert "Roster matrix passed" in log
+    assert "Catch audio " not in log and log.count("Return glow PowerThrowTrailPFX")>=4
     for i,(old,new) in enumerate([("Sword","Spear"),("Spear","Mace"),("Sword","Sword"),("Mace","Spear")]):
         entry=f"Swap result {i} held={new}/{500000+i} ground={old}/{123455+100*i} copies=1 distance="
         distance=float(log.split(entry,1)[1].splitlines()[0].replace(",","."))
@@ -73,6 +75,10 @@ elif "Swap complete" in log:
         height,feet=re.search(rf"Landing {i} y=([-.,0-9]+) feet=([-.,0-9]+)",log).groups()
         assert abs(float(height.replace(",","."))-float(feet.replace(",",".")))<0.2
     assert log.count("Ground return ")==4
+    for drop in log.split("Divert ")[1:]:
+        assert "Pickup clip " not in drop.split("Ground return ",1)[0]
+    lights=[float(x.replace(",",".")) for x in re.findall(r"Flight effect light t=([\d.,]+) playing=True count=[1-9]",log)]
+    assert lights and min(lights)<.2 and max(lights)>.72, lights
     samples=[tuple(map(float,row)) for row in re.findall(
         r"Mace sample t=([\d.]+) y=([-\d.]+) bottom=([-\d.]+) floor=([-\d.]+)",log.replace(",","."))]
     rest=[y for t,y,b,f in samples if .45<t<.64 and abs(b-f)<.08]

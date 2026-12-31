@@ -15,7 +15,6 @@ static class Skills
         internal float Progress, BlockStart=-100;
         internal float SpinStart=-1;
         internal bool Stored;
-        internal Enemy Thrown;
         internal int GrappleFrame=-10;
         internal readonly HashSet<(IntPtr,ulong)> Credited=new();
         internal PickupType? Expected;
@@ -31,7 +30,7 @@ static class Skills
     {
         if(!p || !p.IsServer || p.PlayerData==null || p.PlayerData.BeastType!=BeastType.Eagle)return false;
         int slot=p.PlayerIndex;
-        return Plugin.Replace || ((uint)slot<4 && Plugin.Chosen[slot]);
+        return (uint)slot<4 && Plugin.Chosen[slot];
     }
     static State Get(Player p)
     {
@@ -56,7 +55,6 @@ static class Skills
         foreach(var s in players.Values){
             s.SpinStart=-1; s.Stored=false;
             s.Progress=0;
-            s.Thrown=null;
             ReleaseEye(s);
             if(s.Player && s.Player.IsSpawned && Enabled(s.Player) && Charged(s.Player))
                 s.Player.AttackEffects.CancelTimedEffect(Effect.PowerThrow);
@@ -117,7 +115,20 @@ static class Skills
         if(s.Expected.HasValue){
             var held=p.CurrentWeapon?.pickupData;
             Plugin.Diagnostics?.LogInfo($"P{p.PlayerIndex+1} post-catch expected={s.Expected}/{s.Durability} held={held?.pickupType}/{held?.durability} matched={held?.pickupType==s.Expected && held?.durability==s.Durability}");
+            bool caught=held?.pickupType==s.Expected && held.durability==s.Durability;
             s.Expected=null;
+            if(caught){
+                // ReceivePickupRpc already plays the weapon's own pickup clip.
+                // Only supply a sound for weapons with no native equip clip.
+                var sound=p.CurrentWeapon.equipSound;
+                if(!sound && p.equipmentEquipSound){
+                    sound=p.equipmentEquipSound;
+                    p.PlayAgentSound(sound);
+                }
+                if(sound){
+                    Plugin.Diagnostics?.LogInfo($"Catch audio {sound.name}");
+                }
+            }
         }
         if(p.IsDead || !p.IsSpawned || !Tune.Persist.On)
         {
@@ -235,40 +246,6 @@ static class Skills
         var p=__instance.TryCast<Player>();
         if(!Enabled(p) || !p.grappledAgent)return;
         Get(p).GrappleFrame=Time.frameCount;
-        if(Tune.GameCredit.On || !Lethal(p))return;
-        var body=p.grappledAgent.TryCast<Enemy>();
-        // Track attribution only. The game owns the entire grapple throw.
-        if(body && !body.IsPlayerTeam)Get(p).Thrown=body;
-    }
-
-    [ThreadStatic] static NetworkAgent collision;
-    [HarmonyPatch(typeof(NetworkAgent),"OnCollisionEnter"),HarmonyPrefix]
-    static void Enter(NetworkAgent __instance,out NetworkAgent __state){
-        __state=collision;
-        collision=__instance;
-    }
-    [HarmonyPatch(typeof(NetworkAgent),"OnCollisionEnter"),HarmonyPostfix]
-    static void Exit(NetworkAgent __state){collision=__state;}
-
-    [HarmonyPatch(typeof(NetworkHealthObject),"TakeDamage")]
-    static class BodyImpact
-    {
-        static void Prefix(NetworkHealthObject __instance,float __0,DamageEventSource __3,out State __state){
-            __state=null;
-            if(Tune.GameCredit.On || Secondary || __3==null || __3.isMelee || !__3.DamageDealer || __0<=0)return;
-            var p=__3.DamageDealer.TryCast<Player>();
-            if(!Enabled(p) || Recall.Direct(p,__instance))return;
-            var s=Get(p);
-            var body=s.Thrown;
-            if(!body || !body.IsThrown || body.ThrowDamagePickupType!=PickupType.ThrownEnemy)return;
-            var victim=__instance.TryCast<Enemy>();
-            if(!victim || victim.IsPlayerTeam || (victim!=body && collision!=body))return;
-            __state=s;
-        }
-        static void Postfix(State __state,NetworkHealthObject __instance,DamageEventData __result){
-            if(__state!=null && __result!=null)
-                ThrowResult(__state.Player,__instance.TryCast<Enemy>(),false,__result);
-        }
     }
 
     static bool Lethal(Player p)=>Enabled(p) && p.PlayerData.BeastVariantIndex==0;
@@ -292,7 +269,7 @@ static class Skills
     [HarmonyPatch(typeof(Player),"OnBattleEventActor"),HarmonyPostfix]
     static void BattleCredit(Player __instance,BattleEventData __0)
     {
-        if(!Tune.GameCredit.On || !Lethal(__instance) || __0==null || __0.actor!=__instance)return;
+        if(!Lethal(__instance) || __0==null || __0.actor!=__instance)return;
         var hits=__0.damageEvents;
         if(hits==null)return;
         for(int i=0;i<hits.Count;i++){
@@ -305,22 +282,12 @@ static class Skills
     // Mod-created extraction and return damage need not produce a native battle event.
     internal static void RecallCredit(Player p,NetworkHealthObject target,DamageEventData hit)
     {
-        if(Tune.GameCredit.On && target)Credit(p,target.TryCast<Enemy>(),hit,"Recall");
+        if(target)Credit(p,target.TryCast<Enemy>(),hit,"Recall");
     }
 
-    internal static void ThrowResult(Player p,Enemy enemy,bool powered,DamageEventData hit)
+    internal static void ThrowExecution(Player p,Enemy enemy,DamageEventData hit)
     {
-        if(Tune.GameCredit.On){
-            if(hit.startsExecution)Credit(p,enemy,hit,"Throw execution");
-            return;
-        }
-        if(!Lethal(p) || !enemy || enemy.IsPlayerTeam ||
-            !(powered?Tune.Refund.On:Tune.NormalKill.On))return;
-        // Readiness flags can be set on a living miniboss before a lethal hit.
-        if(!hit.killingBlow && !hit.startsExecution)return;
-        if(!Get(p).Credited.Add(Key(enemy)))return;
-        p.ApplyPowerThrow(4);
-        Plugin.Diagnostics?.LogInfo($"Lethal kill charge empowered={powered} execution={hit.startsExecution} enemy={enemy.name}");
+        if(hit.startsExecution)Credit(p,enemy,hit,"Throw execution");
     }
 
     // Suppress only an additional grant made while finishing an already credited enemy.
@@ -427,15 +394,11 @@ static class Skills
     [HarmonyPatch(typeof(NetworkHealthObject),"TakeDamage"), HarmonyPostfix]
     static void After(NetworkHealthObject __instance,DamageEventSource __3,DamageEventData __result,Player __state)
     {
-        if(Tune.GameCredit.On && !Secondary && __result!=null && __result.startsExecution &&
+        if(!Secondary && __result!=null && __result.startsExecution &&
            __3!=null && __3.DamageDealer)
             Credit(__3.DamageDealer.TryCast<Player>(),__instance.TryCast<Enemy>(),__result,"Execution entry");
         var p=__state;
         if(!p || __result==null)return;
-        if(!Tune.GameCredit.On && __result.startsExecution && Lethal(p)){
-            var victim=__instance.TryCast<Enemy>();
-            if(victim && !victim.IsPlayerTeam && Get(p).Credited.Add(Key(victim)))p.ApplyPowerThrow(4);
-        }
         if(!__result.HitLanded || __result.damageAmount<=0)return;
         var s=Get(p);
         if(p.PlayerData.BeastVariantIndex!=0 || Charged(p) || __result.killingBlow)return;

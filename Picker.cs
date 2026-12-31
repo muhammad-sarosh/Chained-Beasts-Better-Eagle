@@ -19,7 +19,6 @@ internal static class Picker
 
     internal static void Open(){
         Array.Clear(extra); Array.Clear(focus); Array.Clear(styled);
-        if(Plugin.Replace)return;
         messages=NetworkManager.Singleton?.CustomMessagingManager;
         if(messages!=null)messages.RegisterNamedMessageHandler(Channel,
             (Action<ulong,FastBufferReader>)Receive);
@@ -148,15 +147,27 @@ internal static class Picker
     static void Submit(GameServerLobby __instance,ClientIdentifier __0){
         int i=(int)__0.PlayerIndex;
         var s=__instance.uiState;
-        if((uint)i<4 && s!=null && s.GetState(i)==GameServerLobby.eState.CHARACTER_NAVIGATE)
+        if((uint)i>=4 || s==null)return;
+        if(s.GetState(i)==GameServerLobby.eState.CHARACTER_NAVIGATE)
             Select(__0,s.navBeastIndex[i]);
+        else Confirm(__instance,__0);
+    }
+
+    [HarmonyPatch(typeof(GameServerLobby),"HandleNavigationCharacterConfirmRpc"),HarmonyPrefix]
+    static void Confirm(GameServerLobby __instance,ClientIdentifier __0){
+        int i=(int)__0.PlayerIndex;
+        if((uint)i>=4 || !NetworkSession.Instance.IsLocalClient(__0))return;
+        var s=__instance.uiState;
+        if(s==null || s.GetState(i)==GameServerLobby.eState.CHARACTER_NAVIGATE)return;
+        Plugin.Chosen[i]=s.beastIndex[i]==Eagle && (Plugin.Replace || Plugin.Chosen[i]);
+        Send(i);
     }
 
     [HarmonyPatch(typeof(GameServerLobby),"HandleCharacterVariantSelectedRpc"),HarmonyPrefix]
     static void Select(ClientIdentifier __0,int __1){
         int i=(int)__0.PlayerIndex;
-        if(Plugin.Replace || (uint)i>=4 || !NetworkSession.Instance.IsLocalClient(__0))return;
-        Plugin.Chosen[i]=__1==Eagle && focus[i];
+        if((uint)i>=4 || !NetworkSession.Instance.IsLocalClient(__0))return;
+        Plugin.Chosen[i]=__1==Eagle && (Plugin.Replace || focus[i]);
         Send(i);
     }
 
@@ -173,10 +184,17 @@ internal static class Picker
         var s=page.uiState;
         if(!Plugin.Lobby || (uint)i>=4 || s==null || !s.connected[i])return;
         bool nav=s.GetState(i)==GameServerLobby.eState.CHARACTER_NAVIGATE;
+        var client=NetworkSession.Instance.GetClientByPlayerIndex((ulong)i);
+        if(client==null)return;
+        bool local=NetworkSession.Instance.IsLocalClient(client);
+        // A saved Eagle can be readied without opening the picker.
+        if(local && Plugin.Replace && !nav && Plugin.Chosen[i]!=(s.beastIndex[i]==Eagle)){
+            Plugin.Chosen[i]=s.beastIndex[i]==Eagle;
+            Send(i);
+        }
         if(nav && !Plugin.Replace){
             if(!extra[i])Add(page,i);
             if(extra[i]){
-                bool local=NetworkSession.Instance.IsLocalClient(NetworkSession.Instance.GetClientByPlayerIndex((ulong)i));
                 int b=s.navBeastIndex[i],chosen=s.beastIndex[i];
                 try{
                     foreach(var opt in page.characterOptions)
@@ -192,7 +210,7 @@ internal static class Picker
                 }finally{s.navBeastIndex[i]=b;s.beastIndex[i]=chosen;}
             }
         }
-        bool better=Plugin.Replace || (nav?focus[i]:Plugin.Chosen[i]);
+        bool better=nav && local ? Plugin.Replace || focus[i] : Plugin.Chosen[i];
         int v=nav?s.navBeastVariantIndex[i]:s.beastVariantIndex[i];
         if(!better || (nav?s.navBeastIndex[i]:s.beastIndex[i])!=Eagle || (uint)v>=3){
             if(styled[i]){

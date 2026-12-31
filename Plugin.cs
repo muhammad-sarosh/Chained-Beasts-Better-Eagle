@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.3.4")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.3.5")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -44,7 +44,7 @@ public sealed class Plugin : BasePlugin
 }
 
 [HarmonyPatch]
-static class Recall
+static partial class Recall
 {
     sealed class Flight
     {
@@ -70,6 +70,7 @@ static class Recall
 
     internal static void Clear()
     {
+        Disconnect();
         foreach (var f in flights) if (f.Visual) UnityEngine.Object.Destroy(f.Visual);
         flights.Clear();
 
@@ -152,7 +153,7 @@ static class Recall
         var owner=p.throwerAgent.TryCast<Player>();
         if (!owner || owner.PlayerData==null || owner.PlayerData.BeastType!=BeastType.Eagle) return;
         int slot=owner.PlayerIndex;
-        if (!Plugin.Replace && ((uint)slot>=4 || !Plugin.Chosen[slot])) return;
+        if ((uint)slot>=4 || !Plugin.Chosen[slot]) return;
         current=new ContactState {Missile=p,CanEmbed=p.canEmbed,Agent=__0,Shield=__0 && __0.HasShield};
         p.canEmbed=false;
     }
@@ -201,7 +202,7 @@ static class Recall
         var p = __instance;
         if(!__3 && p.IsServer && !p.isReflection && !p.firedByTrap && p.throwerAgent &&
             __result!=null && __result.hitObject && (p.pickupType==PickupType.CrossbowBolt || Weapon(p.pickupType) || p.convertToPickupOnImpact || ArenaObject(p.pickupType)))
-            Skills.ThrowResult(p.throwerAgent.TryCast<Player>(),__result.hitObject.TryCast<Enemy>(),p.powerThrow,__result);
+            Skills.ThrowExecution(p.throwerAgent.TryCast<Player>(),__result.hitObject.TryCast<Enemy>(),__result);
         if (__3 || current==null || current.Missile!=p || current.Recalled ||
             __result==null || !__result.hitObject)return;
         var agent=__result.hitObject.TryCast<NetworkAgent>();
@@ -210,6 +211,23 @@ static class Recall
         Plugin.Diagnostics?.LogInfo($"Impact {p.pickupType} landed={__result.HitLanded} damage={__result.damageAmount} blocked={__result.blockedDamageAmount} kill={__result.killingBlow}");
         if(__result.damageAmount<=0 && __result.blockedDamageAmount<=0 && !__result.killingBlow)return;
         StartFlight(p,agent,__result);
+    }
+
+    static void AddGlow(Projectile projectile,GameObject visual){
+        try{Glow(projectile,visual);}catch(Exception ex){Plugin.Logger.LogWarning(ex);}
+    }
+    static void Glow(Projectile projectile,GameObject visual)
+    {
+        var source=projectile.flyingPowerThrowPFX;
+        if(!source || source.GetComponentInChildren<Projectile>(true)){
+            Plugin.Diagnostics?.LogWarning("Missing standalone flight glow");
+            return;
+        }
+        var fx=UnityEngine.Object.Instantiate(source,visual.transform,false);
+        fx.transform.localPosition=Vector3.zero;
+        fx.gameObject.SetActive(true);
+        fx.Play(true);
+        Plugin.Diagnostics?.LogInfo($"Return glow {fx.name} playing={fx.isPlaying} particles={fx.GetComponentsInChildren<ParticleSystem>(true).Length}");
     }
 
     static void StartFlight(Projectile p,NetworkAgent agent,DamageEventData result)
@@ -230,8 +248,10 @@ static class Recall
             data.pickupType!=PickupType.Mace && data.pickupType!=PickupType.Club_2H;
         if(f.Embedded) f.Offset=f.Target.transform.InverseTransformPoint(f.Start);
         else if(f.Due>Time.time)PrepareDrop(f);
+        AddGlow(p,visual);
         current.Recalled=true;
         flights.Add(f);
+        Notify(owner,data.pickupType,f.Start);
         if(!shieldOnly)Skills.Impact(owner,f.Target,result);
         else Plugin.Diagnostics?.LogInfo("Shield recall");
         Plugin.Diagnostics?.LogInfo($"Recall {data.pickupType} kill={killed} durability={data.durability} meshes={visual.transform.childCount} hold={Tune.Delay.Value}");
@@ -349,7 +369,7 @@ static class Recall
     {
         var p=f.Owner;
         var d=f.Data;
-        if (!p || !p.IsSpawned || !f.Visual) return true;
+        if (!p || !p.IsSpawned || !f.Visual || (!p.IsServer && p.IsDead)) return true;
         if(f.Falling){
             float fall=Mathf.Clamp01((Time.time-f.Due)/f.Duration);
             f.Visual.transform.position=Vector3.Lerp(f.Start,f.Landing,fall*fall);
@@ -384,10 +404,11 @@ static class Recall
             var tr=f.Visual.transform;
             Vector3 previous=tr.position;
             tr.position=f.Start+(end-f.Start)*u+arc;
-            try{Sweep(f,previous,tr.position);}catch(Exception ex){Plugin.Logger.LogError(ex);}
+            if(p.IsServer)try{Sweep(f,previous,tr.position);}catch(Exception ex){Plugin.Logger.LogError(ex);}
             tr.rotation=Quaternion.AngleAxis(360f*Tune.Spin.Value*u,Vector3.up)*f.Rotation;
             f.Frames++;
             if (t<1f) return false;
+            if(!p.IsServer)return true;
             Plugin.Diagnostics?.LogInfo($"Catch {d.pickupType} frames={f.Frames} distance={Vector3.Distance(f.Start,end):F1} seconds={f.Duration:F2}");
             if (Empty(p))
             {
@@ -420,8 +441,7 @@ static class Recall
     [HarmonyPatch(typeof(Player),"Update"), HarmonyPostfix]
     static void Tick(Player __instance)
     {
-        if (!__instance.IsServer) return;
-        Skills.Maintain(__instance);
+        if (__instance.IsServer)Skills.Maintain(__instance);
         if (flights.Count==0) return;
         for(int i=flights.Count-1;i>=0;i--)
         {

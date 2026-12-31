@@ -15,6 +15,8 @@ for i, name in enumerate(["Sword", "Sword", "Mace", "Mace", "Spear", "Spear", "S
         assert f"Recall {name} kill={bool(i%2)}" in case, case
         frames = re.findall(rf"Catch {name} frames=(\d+)",case)
         assert case.count("matched=True")==1, case
+        assert "Return glow PowerThrowTrailPFX" in case and case.count("Catch audio ")==1, case
+        assert case.split(f"Catch {name} frames=",1)[1].split(f"RESULT {i} ",1)[0].count("Pickup clip ")==1, case
         assert len(frames)==1 and int(frames[0])>1, case
         assert f"held={name} durability={123455-i%2}" in result and result.endswith("drops=0"), result
     else:
@@ -29,7 +31,7 @@ for i,name in [(8,"Sword"),(9,"Spear")]:
     assert "Shield recall" in case and "Requested shield shatter" in case,case
     assert "Shield after=False" in case and case.count("matched=True")==1,case
     assert f"RESULT {i} {name} held={name}" in case and "drops=0" in case, case
-    assert case.count("Catch ")==1 and "Silent mark applied" not in case,case
+    assert case.count(f"Catch {name} frames=")==1 and "Silent mark applied" not in case,case
     print("PASS shield break",name)
 batch=log.split("CASE 10 Sword",1)[0]
 assert "Submitting Better " in batch and "Selected Better " in batch and "Arena Better Eagle enabled=True" in batch
@@ -57,11 +59,11 @@ if "Arena Eagle 2 " in log:
 
 prop="Barrel" if "Arena Eagle 2 " in log else "Wheel"
 ordinary,impact=log.split("CASE 10 Sword",1)[1].split(f"CASE 11 {prop}",1)
-assert "Launch 10 powered=False" in ordinary and ("Lethal kill charge empowered=False" in ordinary or "Lethal credit P1" in ordinary)
+assert "Launch 10 powered=False" in ordinary and "Lethal credit P1" in ordinary
 assert "Recall Sword" not in ordinary and "Charge after trial 10 = True" in ordinary
 assert "Lethal JavBoss progress=20/20" in ordinary and "Mini earned=True" in ordinary
 assert "Launch 11 powered=True" in impact and "kill=True" in impact
 assert all(f"{action} {prop}" not in impact for action in ("Recall","Catch","Ground return"))
-assert "Charge after trial 11 = True" in impact and impact.count("Lethal kill charge empowered=True")+impact.count("Lethal credit P1")==1
+assert "Charge after trial 11 = True" in impact and impact.count("Lethal credit P1")==1
 assert re.search(r"FX EagleEye .*particles=[1-9]\d* paused=True",impact)
 print("PASS normal kill, miniboss and persistent charge from",prop,"without recall")

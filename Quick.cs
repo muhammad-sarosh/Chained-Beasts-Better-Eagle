@@ -360,6 +360,7 @@ public class Quick : BasePlugin {
     log.LogInfo($"Arena {p.PlayerData.BeastType} {p.PlayerData.BeastVariantIndex} {p.CurrentWeapon?.WeaponClass} shield={p.HasShield}");
     if(stage==11){
         if(System.IO.File.Exists(System.IO.Path.Combine(Paths.GameRootPath,"batch.flag"))){
+            if(swapTest)CheckRosterModes(p);
             if(variant==2)weapons[11]=PickupType.Barrel;
             subject=p;stage=swapTest?21:executionTest?18:(probe||measure)?17:physical?16:15;deadline=Time.time+50;p.SetInvulnerable(true);Time.timeScale=(measure||special)?3f:1.5f;return;
         }
@@ -393,9 +394,40 @@ public class Quick : BasePlugin {
     static bool crossbow => !Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-eagleCrossbow")>=0;
     static bool swapTest;
     static int swapCase;
+    [HarmonyPatch(typeof(Sonity.SoundEvent),"Play",new Type[]{typeof(Transform)}),HarmonyPrefix]
+    static void PickupAudio(Sonity.SoundEvent __instance){
+        if(__instance.name.Contains("WeaponPickup"))log.LogInfo($"Pickup clip {__instance.name} frame={Time.frameCount}");
+    }
     static Vector3? arrivalFeet;
     static readonly PickupType[] incoming={PickupType.Sword,PickupType.Spear,PickupType.Sword,PickupType.Mace};
     static readonly PickupType[] replacement={PickupType.Spear,PickupType.Mace,PickupType.Sword,PickupType.Spear};
+    // Exercise client choice and host eligibility with independent settings.
+    // This runs inside the isolated single-player test, without a network peer.
+    static void CheckRosterModes(Player p){
+        var plugin=typeof(BetterEagle.Plugin);
+        var picker=plugin.Assembly.GetType("BetterEagle.Picker");
+        var merge=AccessTools.Field(plugin,"Replace");
+        var choices=(bool[])AccessTools.Field(plugin,"Chosen").GetValue(null);
+        var focus=(bool[])AccessTools.Field(picker,"focus").GetValue(null);
+        var select=AccessTools.Method(picker,"Select");
+        var enabled=AccessTools.Method(plugin.Assembly.GetType("BetterEagle.Skills"),"Enabled");
+        int i=p.PlayerIndex;
+        var client=NetworkSession.Instance.LocalClients[0];
+        bool old=(bool)merge.GetValue(null), selected=choices[i], focused=focus[i];
+        try{
+            foreach(bool host in new[]{false,true})
+                foreach(bool merged in new[]{false,true})
+                    foreach(bool better in new[]{false,true}){
+                        merge.SetValue(null,merged);
+                        focus[i]=better;
+                        select.Invoke(null,new object[]{client,(int)BeastType.Eagle});
+                        merge.SetValue(null,host);
+                        bool active=(bool)enabled.Invoke(null,new object[]{p});
+                        if(active!=(merged || better))throw new Exception($"Roster mismatch {host}/{merged}/{better}");
+                    }
+            log.LogInfo("Roster matrix passed");
+        }finally{merge.SetValue(null,old);choices[i]=selected;focus[i]=focused;}
+    }
     static void SwapTrial(Player p){
         if(Time.time>deadline){stage=14;log.LogError($"Swap timeout case={swapCase} step={step}");return;}
         var type=incoming[swapCase];
@@ -411,6 +443,8 @@ public class Quick : BasePlugin {
         if(type==PickupType.Mace && contact && step>0 && Time.time-started<.9f){
             var visual=GameObject.Find("Better Eagle return");
             if(visual){
+                foreach(var fx in visual.GetComponentsInChildren<ParticleSystem>())
+                    log.LogInfo($"Flight effect {fx.name} t={Time.time-started:F2} playing={fx.isPlaying} count={fx.particleCount}");
                 float bottom=float.PositiveInfinity;
                 foreach(var r in visual.GetComponentsInChildren<MeshRenderer>())bottom=Mathf.Min(bottom,r.bounds.min.y);
                 log.LogInfo($"Mace sample t={Time.time-started:F3} y={visual.transform.position.y:F3} bottom={bottom:F3} floor={p.transform.position.y:F3}");
@@ -922,20 +956,20 @@ public class Quick : BasePlugin {
                 if(e && !e.IsDead && e.IsSpawned && !e.IsPlayerTeam){target=e;break;}
             if(!target)return;
             var hit=new DamageEventData(target,2,false,false);
-            var credit=AccessTools.Method(skills,"ThrowResult");
+            var credit=AccessTools.Method(skills,"ThrowExecution");
             hit.startsExecution=false;
             hit.killingBlow=false;
-            credit.Invoke(null,new object[]{p,target,true,hit});
+            credit.Invoke(null,new object[]{p,target,hit});
             log.LogInfo($"Ordinary impact refund={p.IsEffectActive(power)}");
             hit.startsExecution=true;
-            credit.Invoke(null,new object[]{p,target,true,hit});
+            credit.Invoke(null,new object[]{p,target,hit});
             bool first=p.IsEffectActive(power);
             var state=AccessTools.Method(skills,"Get").Invoke(null,new object[]{p});
             AccessTools.Field(state.GetType(),"Stored").SetValue(state,false);
             p.AttackEffects.CancelTimedEffect(power);
             hit.startsExecution=false;
             hit.killingBlow=true;
-            credit.Invoke(null,new object[]{p,target,true,hit});
+            credit.Invoke(null,new object[]{p,target,hit});
             var finish=skills.GetNestedType("Finish",System.Reflection.BindingFlags.NonPublic);
             object[] args={p,target,false};
             AccessTools.Method(finish,"Begin").Invoke(null,args);
@@ -1217,7 +1251,7 @@ public class Quick : BasePlugin {
         var type=weapons[trial];
         var w=p.CurrentWeapon;
         if(!launched){
-            if(trial==11 && target && target.IsReadyForExecution)target=null;
+            if(trial==11 && target && (target.IsDeadOrDying || target.IsReadyForExecution || target.health.Value<=0))target=null;
             if(trial is 8 or 9)
                 foreach(var e in UnityEngine.Object.FindObjectsOfType<Enemy>())
                     if(e && e.IsSpawned && !e.IsDead && !e.IsInvulnerable && e.health.Value>0 && e.MyEnemyType.ToString().Contains("Defensive")){target=e;break;}
@@ -1234,6 +1268,7 @@ public class Quick : BasePlugin {
                 AccessTools.Method(basis.GetType(),"Set").Invoke(basis,new object[]{0f});
                 p.AttackEffects.CancelTimedEffect(NetworkAttackEffects.eType.PowerThrow);
                 AccessTools.Method(typeof(BetterEagle.Plugin).Assembly.GetType("BetterEagle.Skills"),"Clear").Invoke(null,null);
+                if(target.HasShield)target.UnequipShield();
                 checkingMini=true;
                 try{
                     for(int j=0;j<6 && !p.IsEffectActive(NetworkAttackEffects.eType.PowerThrow);j++){
