@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "0.3.5")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "1.0.0")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {

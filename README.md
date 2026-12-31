@@ -1,6 +1,17 @@
-# Better Eagle 0.3.5
+# Better Eagle 1.0.0
 
-Import BetterEagle-0.3.5.zip in Beast Manager for Chained Beasts build 27542405. This is a pre-release. For multiplayer testing, install the same version on every machine. Each player can choose their own roster setting. Online play is unverified.
+Empowered weapons fly back to your hand on hit. Choose Better Eagle next to Eagle in **Change Beast**. Both share XP and variant unlocks.
+
+## Installation
+
+For Chained Beasts 1.2.0 (Steam build 27542405), Windows x64. Choose one package.
+
+- **BetterEagle-1.0.0.zip** - Import directly into Beast Manager. For updates, import the new ZIP into the same library.
+- **BetterEagle-1.0.0-Standalone.zip** - Requires BepInEx 6 IL2CPP. Extract beside ChainedBeasts.exe with the game closed.
+
+For multiplayer, everyone needs the same mod version. Each player can choose their own roster setting. Mixed settings were tested locally. Live online play remains unverified.
+
+[Loadout Presets 1.4.0](https://github.com/muhammad-sarosh/Chained-Beasts-Presets/releases/tag/v1.4.0) adds support for saving the Better Eagle choice. Presets is optional.
 
 ## Choosing an Eagle
 
