@@ -6,7 +6,7 @@ Empowered weapons fly back to your hand on hit. Choose Better Eagle next to Eagl
 
 For Chained Beasts 1.2.0 (Steam build 27542405), Windows x64. Choose one package.
 
-- **BetterEagle-1.0.0.zip** - Import directly into Beast Manager. For updates, import the new ZIP into the same library.
+- **BetterEagle-1.0.0.zip** - Import directly into Beast Manager. Import this version manually if you used a preview. Beast Manager can check future public releases for updates.
 - **BetterEagle-1.0.0-Standalone.zip** - Requires BepInEx 6 IL2CPP. Extract beside ChainedBeasts.exe with the game closed.
 
 For multiplayer, everyone needs the same mod version. Each player can choose their own roster setting. Mixed settings were tested locally. Live online play remains unverified.
