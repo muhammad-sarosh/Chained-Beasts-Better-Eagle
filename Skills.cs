@@ -26,9 +26,11 @@ static class Skills
     static readonly Dictionary<int,State> players=new();
     [ThreadStatic] internal static bool Secondary;
 
-    internal static bool Enabled(Player p)
+    internal static bool Enabled(Player p)=>Selected(p) && p.IsServer;
+    static bool Participant(Player p)=>Selected(p) && (p.IsServer || p.IsOwner);
+    static bool Selected(Player p)
     {
-        if(!p || !p.IsServer || p.PlayerData==null || p.PlayerData.BeastType!=BeastType.Eagle)return false;
+        if(!p || p.PlayerData==null || p.PlayerData.BeastType!=BeastType.Eagle)return false;
         int slot=p.PlayerIndex;
         return (uint)slot<4 && Plugin.Chosen[slot];
     }
@@ -56,7 +58,7 @@ static class Skills
             s.SpinStart=-1; s.Stored=false;
             s.Progress=0;
             ReleaseEye(s);
-            if(s.Player && s.Player.IsSpawned && Enabled(s.Player) && Charged(s.Player))
+            if(s.Player && s.Player.IsSpawned && Participant(s.Player) && Charged(s.Player))
                 s.Player.AttackEffects.CancelTimedEffect(Effect.PowerThrow);
         }
     }
@@ -72,9 +74,23 @@ static class Skills
     [HarmonyPatch(typeof(Player),"ApplyPowerThrow"), HarmonyPrefix]
     static bool Charge(Player __instance,ref float __0)
     {
+        if(!__instance.IsServer){
+            if(__instance.IsOwner && Selected(__instance)){
+                if(Secondary)return false;
+                Get(__instance).Progress=0;
+                if(Tune.Persist.On)__0=86400f;
+            }
+            return true;
+        }
         if(!Enabled(__instance))return true;
         if(Secondary)return false;
-        Get(__instance).Progress=0;
+        var s=Get(__instance);
+        s.Progress=0;
+        if(!__instance.IsOwner && Recall.GrantOwner(__instance)){
+            s.Stored=true;
+            s.RetryAt=Time.time+.75f;
+            return false;
+        }
         __0=Tune.Persist.On?86400f:Tune.Seconds.Value;
         return true;
     }
@@ -99,6 +115,15 @@ static class Skills
             else if(!fx.isPlaying)fx.Play(false);
         }
     }
+    // The owner handles its catch and every peer maintains local particles.
+    internal static void GuestVisuals(Player p){
+        int i=p.PlayerIndex;
+        if((uint)i>=4 || !Plugin.Chosen[i] || p.PlayerData?.BeastType!=BeastType.Eagle)return;
+        var s=Get(p);
+        if(p.IsOwner)ConfirmCatch(p,s);
+        if(!p.IsDead && p.IsSpawned && Charged(p))SustainVisuals(p,s);
+        else if(s.Root){ReleaseEye(s);s.Root=null;s.Visuals.Clear();}
+    }
     internal static void CheckCatch(Player p,PickupType type,int durability)
     {
         var s=Get(p);
@@ -106,12 +131,7 @@ static class Skills
         s.Durability=durability;
     }
 
-    // Keep a separate, single-use entitlement. The native effect may be
-    // removed by another game system before the player throws.
-    internal static void Maintain(Player p)
-    {
-        if(!Enabled(p))return;
-        var s=Get(p);
+    static void ConfirmCatch(Player p,State s){
         if(s.Expected.HasValue){
             var held=p.CurrentWeapon?.pickupData;
             Plugin.Diagnostics?.LogInfo($"P{p.PlayerIndex+1} post-catch expected={s.Expected}/{s.Durability} held={held?.pickupType}/{held?.durability} matched={held?.pickupType==s.Expected && held?.durability==s.Durability}");
@@ -130,6 +150,15 @@ static class Skills
                 }
             }
         }
+    }
+
+    // Keep a separate, single-use entitlement. The native effect may be
+    // removed by another game system before the player throws.
+    internal static void Maintain(Player p)
+    {
+        if(!Enabled(p))return;
+        var s=Get(p);
+        ConfirmCatch(p,s);
         if(p.IsDead || !p.IsSpawned || !Tune.Persist.On)
         {
             ReleaseEye(s);
@@ -160,7 +189,7 @@ static class Skills
     static void Spin(WeaponFlail __instance,out float __state){
         __state=__instance.rotationSpeed;
         var p=__instance.holderAgent?.TryCast<Player>();
-        if(!Enabled(p) || !Charged(p))return;
+        if(!Participant(p) || !Charged(p))return;
         var s=Get(p);
         if(s.SpinStart<0){s.SpinStart=Time.time;Plugin.Diagnostics?.LogInfo("Spin timer started");}
         float elapsed=Time.time-s.SpinStart;
@@ -180,7 +209,7 @@ static class Skills
     [HarmonyPatch(typeof(NetworkAgent),"GrappleAgent"),HarmonyPrefix]
     static void Grip(NetworkAgent __instance,NetworkAgent __0){
         var p=__instance.TryCast<Player>();
-        if(Enabled(p) && __0 && __0.TryCast<Enemy>())Get(p).GrappleFrame=Time.frameCount;
+        if(Participant(p) && __0 && __0.TryCast<Enemy>())Get(p).GrappleFrame=Time.frameCount;
     }
     static bool Grappling(Player p)=>p.HasGrappledAgent || p.IsGrappling || p.WaitingForGrapple ||
         Time.frameCount-Get(p).GrappleFrame<=1;
@@ -192,7 +221,7 @@ static class Skills
         shooting=null;
         if(!__5)return;
         var p=__5.GetComponent<Player>();
-        if(Enabled(p) && Preserve(p,__6))shooting=p;
+        if(Participant(p) && Preserve(p,__6))shooting=p;
     }
     [HarmonyPatch(typeof(NetworkAgent),"IsEffectActive"),HarmonyPrefix]
     static bool ShotEffect(NetworkAgent __instance,Effect __0,ref bool __result){
@@ -213,10 +242,10 @@ static class Skills
             missile.powerThrow=false;
             return;
         }
-        if(!missile.IsServer || missile.firedByTrap || missile.isReflection ||
+        if((!missile.IsServer && !missile.IsOwnerOfThrower) || missile.firedByTrap || missile.isReflection ||
            !missile.throwerAgent || Ammo(missile.pickupType) || (!Recall.ArenaObject(missile.pickupType) && (!missile.convertToPickupOnImpact || missile.neverAPickup)))return;
         var p=missile.throwerAgent.TryCast<Player>();
-        if(!Enabled(p))return;
+        if(!Participant(p))return;
         var s=Get(p);
         bool stored=Tune.Persist.On && s.Stored;
         if(stored && !missile.powerThrow)
@@ -244,11 +273,11 @@ static class Skills
     static void BeginBody(NetworkAgent __instance)
     {
         var p=__instance.TryCast<Player>();
-        if(!Enabled(p) || !p.grappledAgent)return;
+        if(!Participant(p) || !p.grappledAgent)return;
         Get(p).GrappleFrame=Time.frameCount;
     }
 
-    static bool Lethal(Player p)=>Enabled(p) && p.PlayerData.BeastVariantIndex==0;
+    static bool Lethal(Player p)=>Selected(p) && p.IsOwner && p.PlayerData.BeastVariantIndex==0;
     static (IntPtr,ulong) Key(Enemy enemy)=>(enemy.Pointer,enemy.NetworkObjectId);
     // Some impacts are delivered more than once, and an execution has two phases.
     // Record credit even when already charged, so no later event can bank a second charge.
@@ -383,7 +412,7 @@ static class Skills
         __state=null;
         if(Secondary || __3==null || !__3.DamageDealer || __0<=0)return;
         var p=__3.DamageDealer.TryCast<Player>();
-        if(!Enabled(p))return;
+        if(!Selected(p) || !p.IsOwner)return;
         if(Recall.Direct(p,__instance)){
             if(!Recall.AmmoImpact)__0*=1+Tune.Base.Factor;
             return;

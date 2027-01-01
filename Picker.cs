@@ -16,12 +16,24 @@ internal static class Picker
     static readonly Column[] extra=new Column[4];
     static readonly bool[] focus=new bool[4], styled=new bool[4];
     static CustomMessagingManager messages;
+    static readonly bool[] dirty=new bool[4];
+    static readonly (bool focus,bool chosen,int state,int beast,int variant)[] drawn=new (bool,bool,int,int,int)[4];
+    static readonly int[] sentFrame=new int[4];
+    static readonly bool[] lastValue=new bool[4];
 
     internal static void Open(){
-        Array.Clear(extra); Array.Clear(focus); Array.Clear(styled);
+        Array.Fill(dirty,true); Array.Fill(sentFrame,-1); Array.Clear(extra); Array.Clear(focus); Array.Clear(styled);
         messages=NetworkManager.Singleton?.CustomMessagingManager;
         if(messages!=null)messages.RegisterNamedMessageHandler(Channel,
             (Action<ulong,FastBufferReader>)Receive);
+        // A late joiner missed choices broadcast before its lobby spawned.
+        if(messages!=null && !Plugin.Lobby.IsServer){
+            var request=new FastBufferWriter(1,Unity.Collections.Allocator.Temp,1);
+            try{
+                request.WriteByteSafe(255);
+                messages.SendNamedMessage(Channel,NetworkManager.ServerClientId,request,NetworkDelivery.ReliableSequenced);
+            }finally{request.Dispose();}
+        }
     }
     internal static void Close(){
         messages?.UnregisterNamedMessageHandler(Channel);
@@ -30,19 +42,33 @@ internal static class Picker
 
     // Only the extra choice travels outside the game's usual Eagle selection.
     static void Receive(ulong sender,FastBufferReader reader){
-        if(!Plugin.Lobby || reader.Length!=2)return;
+        // Netcode passes a reader positioned after its message header.
+        if(!Plugin.Lobby)return;
+        if(Plugin.Lobby.IsServer && reader.Length-reader.Position==1){
+            reader.ReadByteSafe(out byte request);
+            if(request==255)
+                for(int slot=0;slot<4;slot++)
+                    if(Plugin.Chosen[slot])Send(slot);
+            return;
+        }
+        if(reader.Length-reader.Position!=2)return;
         reader.ReadByteSafe(out byte i);
         reader.ReadByteSafe(out byte value);
         if(i>=4 || value>1)return;
         if(Plugin.Lobby.IsServer){
             var owner=NetworkSession.Instance.GetClientByPlayerIndex(i);
-            if(owner==null || owner.NetworkID!=sender)return;
+            if(owner==null || owner.NetworkID!=sender){Plugin.Logger.LogWarning($"Slot {i} owner={owner?.NetworkID} sender={sender}");return;}
         }else if(sender!=NetworkManager.ServerClientId)return;
+        Plugin.Logger.LogInfo($"Accepted slot {i} choice={value}");
         Plugin.Chosen[i]=value!=0;
         if(Plugin.Lobby.IsServer)Send(i);
     }
     static void Send(int i){
         if(messages==null || !NetworkManager.Singleton.IsListening)return;
+        // Local host RPCs re-enter on delivery. Suppress duplicate messages only within this frame.
+        if(sentFrame[i]==Time.frameCount && lastValue[i]==Plugin.Chosen[i])return;
+        sentFrame[i]=Time.frameCount;
+        lastValue[i]=Plugin.Chosen[i];
         var writer=new FastBufferWriter(2,Unity.Collections.Allocator.Temp,2);
         try{
             writer.WriteByteSafe((byte)i);
@@ -105,7 +131,7 @@ internal static class Picker
                     if(opt.beastType==BeastType.Eagle)
                         opt.GetNavigationVariant(v).SetFocus((opt==extra[i])==right,false,true);
             }
-            __instance.HandleCharacterVariantFocusedRpc(__0,Eagle,s.navBeastVariantIndex[i]);
+            // No remote cursor change is needed between identical native indices.
             return false;
         }
         // A local host can enter the RPC again on delivery. Keep the
@@ -150,7 +176,7 @@ internal static class Picker
         if((uint)i>=4 || s==null)return;
         if(s.GetState(i)==GameServerLobby.eState.CHARACTER_NAVIGATE)
             Select(__0,s.navBeastIndex[i]);
-        else Confirm(__instance,__0);
+        else if(s.GetState(i)==GameServerLobby.eState.CHARACTER_CONFIRM || s.GetState(i)==GameServerLobby.eState.CHARACTER_SELECT)Confirm(__instance,__0);
     }
 
     [HarmonyPatch(typeof(GameServerLobby),"HandleNavigationCharacterConfirmRpc"),HarmonyPrefix]
@@ -177,16 +203,28 @@ internal static class Picker
         "Empowered throws return.\nBackstabs empower throws.",
         "Empowered throws return.\nBlocks empower throws.\nShieldless blocks cost 35% stamina."
     };
+    [HarmonyPatch(typeof(Page),"Refresh"),HarmonyPostfix]
+    static void Invalidate(Page __instance){
+        int i=__instance.playerIndex;
+        if((uint)i<4)dirty[i]=true;
+    }
+
     [HarmonyPatch(typeof(Page),"Update"),HarmonyPostfix]
     static void Display(Page __instance){
         var page=__instance;
         int i=page.playerIndex;
         var s=page.uiState;
         if(!Plugin.Lobby || (uint)i>=4 || s==null || !s.connected[i])return;
-        bool nav=s.GetState(i)==GameServerLobby.eState.CHARACTER_NAVIGATE;
+        var state=s.GetState(i);
+        bool nav=state==GameServerLobby.eState.CHARACTER_NAVIGATE;
+        var key=(focus[i],Plugin.Chosen[i],(int)state,nav?s.navBeastIndex[i]:s.beastIndex[i],nav?s.navBeastVariantIndex[i]:s.beastVariantIndex[i]);
+        if(!dirty[i] && drawn[i]==key)return;
+        if(!nav && s.beastIndex[i]!=Eagle && !styled[i])return;
         var client=NetworkSession.Instance.GetClientByPlayerIndex((ulong)i);
         if(client==null)return;
         bool local=NetworkSession.Instance.IsLocalClient(client);
+        dirty[i]=false;
+        drawn[i]=key;
         // A saved Eagle can be readied without opening the picker.
         if(local && Plugin.Replace && !nav && Plugin.Chosen[i]!=(s.beastIndex[i]==Eagle)){
             Plugin.Chosen[i]=s.beastIndex[i]==Eagle;

@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterEagle;
 
-[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "1.0.0")]
+[BepInPlugin("chainedbeasts.bettereagle", "Better Eagle", "1.0.1")]
 [HarmonyPatch]
 public sealed class Plugin : BasePlugin
 {
@@ -58,7 +58,7 @@ static partial class Recall
         public DamageType Kind;
         public NetworkAgent Target;
         public Vector3 Offset;
-        public bool Embedded, Pulled, Falling;
+        public bool Embedded, Pulled, Falling, Replica;
         public Vector3 Landing;
         public float ImpactTime, DropTime;
         public Quaternion RestRotation;
@@ -148,7 +148,7 @@ static partial class Recall
         __state=current;
         current=null;
         var p=__instance;
-        if (!p.IsServer || !Weapon(p.pickupType) || !p.powerThrow || p.isReflection || p.firedByTrap ||
+        if (!p.IsOwnerOfThrower || !Weapon(p.pickupType) || !p.powerThrow || p.isReflection || p.firedByTrap ||
             !p.throwerAgent || !p.convertToPickupOnImpact || p.neverAPickup) return;
         var owner=p.throwerAgent.TryCast<Player>();
         if (!owner || owner.PlayerData==null || owner.PlayerData.BeastType!=BeastType.Eagle) return;
@@ -191,7 +191,7 @@ static partial class Recall
         if(state==null)return;
         if(__instance) __instance.canEmbed=state.CanEmbed;
         if(!state.Recalled){
-            Plugin.Diagnostics?.LogInfo("Contact did not qualify for recall. Releasing native drop.");
+            Plugin.Diagnostics?.LogInfo($"Contact did not qualify for recall. drop={state.Drop!=null} agent={state.Agent?.name}");
             state.Drop?.Invoke();
         }
     }
@@ -200,7 +200,7 @@ static partial class Recall
     static void Hit(Projectile __instance, DamageEventData __result, bool __3)
     {
         var p = __instance;
-        if(!__3 && p.IsServer && !p.isReflection && !p.firedByTrap && p.throwerAgent &&
+        if(!__3 && p.IsOwnerOfThrower && !p.isReflection && !p.firedByTrap && p.throwerAgent &&
             __result!=null && __result.hitObject && (p.pickupType==PickupType.CrossbowBolt || Weapon(p.pickupType) || p.convertToPickupOnImpact || ArenaObject(p.pickupType)))
             Skills.ThrowExecution(p.throwerAgent.TryCast<Player>(),__result.hitObject.TryCast<Enemy>(),__result);
         if (__3 || current==null || current.Missile!=p || current.Recalled ||
@@ -369,7 +369,7 @@ static partial class Recall
     {
         var p=f.Owner;
         var d=f.Data;
-        if (!p || !p.IsSpawned || !f.Visual || (!p.IsServer && p.IsDead)) return true;
+        if (!p || !p.IsSpawned || !f.Visual || (f.Replica && p.IsDead)) return true;
         if(f.Falling){
             float fall=Mathf.Clamp01((Time.time-f.Due)/f.Duration);
             f.Visual.transform.position=Vector3.Lerp(f.Start,f.Landing,fall*fall);
@@ -404,11 +404,11 @@ static partial class Recall
             var tr=f.Visual.transform;
             Vector3 previous=tr.position;
             tr.position=f.Start+(end-f.Start)*u+arc;
-            if(p.IsServer)try{Sweep(f,previous,tr.position);}catch(Exception ex){Plugin.Logger.LogError(ex);}
+            if(!f.Replica)try{Sweep(f,previous,tr.position);}catch(Exception ex){Plugin.Logger.LogError(ex);}
             tr.rotation=Quaternion.AngleAxis(360f*Tune.Spin.Value*u,Vector3.up)*f.Rotation;
             f.Frames++;
             if (t<1f) return false;
-            if(!p.IsServer)return true;
+            if(f.Replica)return true;
             Plugin.Diagnostics?.LogInfo($"Catch {d.pickupType} frames={f.Frames} distance={Vector3.Distance(f.Start,end):F1} seconds={f.Duration:F2}");
             if (Empty(p))
             {
@@ -441,7 +441,9 @@ static partial class Recall
     [HarmonyPatch(typeof(Player),"Update"), HarmonyPostfix]
     static void Tick(Player __instance)
     {
+        if(Time.timeScale==0)return;
         if (__instance.IsServer)Skills.Maintain(__instance);
+        else Skills.GuestVisuals(__instance);
         if (flights.Count==0) return;
         for(int i=flights.Count-1;i>=0;i--)
         {

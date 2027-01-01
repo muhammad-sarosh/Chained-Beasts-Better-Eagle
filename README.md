@@ -1,4 +1,4 @@
-# Better Eagle 1.0.0
+# Better Eagle 1.0.1
 
 Empowered weapons fly back to your hand on hit. Choose Better Eagle next to Eagle in **Change Beast**. Both share XP and variant unlocks.
 
@@ -6,10 +6,17 @@ Empowered weapons fly back to your hand on hit. Choose Better Eagle next to Eagl
 
 For Chained Beasts 1.2.0 (Steam build 27542405), Windows x64. Choose one package.
 
-- **BetterEagle-1.0.0.zip** - Import directly into Beast Manager. Import this version manually if you used a preview. Beast Manager can check future public releases for updates.
-- **BetterEagle-1.0.0-Standalone.zip** - Requires BepInEx 6 IL2CPP. Extract beside ChainedBeasts.exe with the game closed.
+- **BetterEagle-1.0.1.zip** - Import directly into Beast Manager. Import this version manually if you used a preview. Beast Manager can check future public releases for updates.
+- **BetterEagle-1.0.1-Standalone.zip** - Requires BepInEx 6 IL2CPP. Extract beside ChainedBeasts.exe with the game closed.
 
-For multiplayer, everyone needs the same mod version. Each player can choose their own roster setting. Mixed settings were tested locally. Live online play remains unverified.
+For multiplayer, everyone needs the same mod version. Each player can choose their own roster setting. Mixed settings were tested locally. Multiplayer tests use two game processes on the same PC. Steam internet play still needs verification.
+
+### Multiplayer regression checks
+
+- Join after the host selects Better Eagle. Check the name on both screens, then switch between Eagle and Better Eagle and confirm the other player sees the final choice.
+- Try a regular Eagle host with a Better Lethal Eagle guest, then two Better Eagles. Wait at least seven seconds after earning a charge. Both players should still see the eye.
+- Throw at a surviving enemy, then repeat with a killing blow. Watch for one returning weapon on both screens. Check that the same weapon and durability arrive, with a new charge only on the kill.
+- Compare guest navigation in character selection, pause and upgrade menus. Record whether the delay affects highlighting, confirmation or both.
 
 [Loadout Presets 1.4.0](https://github.com/muhammad-sarosh/Chained-Beasts-Presets/releases/tag/v1.4.0) adds support for saving the Better Eagle choice. Presets is optional.
 
